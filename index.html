@@ -146,21 +146,21 @@ const STAGE_DEF=[
  {t:2,opp:'akari',types:V4,speed:0.80,fill:180,marks:[1/3,2/3],saleT:15,margin:80,atk:A(15,3,{moves:['cover']}),ch:7,st3:{k:'off',v:15}},
  {t:2,opp:'akari',again:1,ult:1,types:V4,speed:0.85,fill:190,marks:[1/3,2/3],saleT:15,margin:75,atk:A(15,3,{moves:['cover','hard']}),ch:7,st3:{k:'time',v:210}},
  // 辛口（連假前）：白蘿蔔上架。鐵男 推高一排、珍英 換NEXT
- {t:3,opp:'tetsuo',types:V5,speed:0.88,fill:195,marks:[1/3,2/3],saleT:15,margin:70,atk:A(15,3,{moves:['push']}),ch:8,st3:{k:'time',v:240}},
- {t:3,opp:'tetsuo',again:1,ult:1,types:V5,speed:0.92,fill:205,marks:[1/3,2/3],saleT:14,margin:65,atk:A(14,3,{moves:['push','hard']}),ch:8,st3:{k:'off',v:20}},
- {t:3,opp:'chinei',types:V5,speed:0.95,fill:210,marks:[1/3,2/3],saleT:14,margin:60,atk:A(14,4,{moves:['swap']}),ch:8,st3:{k:'off',v:20}},
- {t:3,opp:'chinei',again:1,ult:1,types:V5,speed:1.00,fill:220,marks:[1/3,2/3],saleT:14,margin:60,atk:A(13,4,{moves:['swap','cover']}),ch:9,st3:{k:'time',v:240}},
+ {t:3,opp:'tetsuo',types:V5,speed:0.78,fill:195,marks:[1/3,2/3],saleT:15,margin:70,atk:A(18,2,{moves:['push']}),ch:8,st3:{k:'time',v:240}},
+ {t:3,opp:'tetsuo',again:1,ult:1,types:V5,speed:0.82,fill:205,marks:[1/3,2/3],saleT:14,margin:65,atk:A(17,2,{moves:['push','hard']}),ch:8,st3:{k:'off',v:20}},
+ {t:3,opp:'chinei',types:V5,speed:0.85,fill:210,marks:[1/3,2/3],saleT:14,margin:60,atk:A(17,3,{moves:['swap']}),ch:8,st3:{k:'off',v:20}},
+ {t:3,opp:'chinei',again:1,ult:1,types:V5,speed:0.90,fill:220,marks:[1/3,2/3],saleT:14,margin:60,atk:A(16,3,{moves:['swap','cover']}),ch:9,st3:{k:'time',v:240}},
  // 激辛（年終尾牙）：アカネ 催促＋硬紙箱、權藤 洗牌
  {t:4,opp:'akane',types:V5,speed:1.08,fill:230,marks:[0.35,0.68],saleT:13,margin:50,atk:A(12,4,{moves:['speed','hard']}),ch:9,st3:{k:'time',v:240}},
  {t:4,opp:'akane',again:1,ult:1,types:V5,speed:1.14,fill:235,marks:[0.35,0.68],saleT:13,margin:50,atk:A(12,4,{moves:['speed','hard','steal']}),ch:9,st3:{k:'off',v:30}},
  {t:4,opp:'gondo',types:V5,speed:1.20,fill:240,marks:[0.35,0.68],saleT:12,margin:45,atk:A(11,4,{moves:['shuffle','push']}),ch:10,st3:{k:'time',v:240}},
  {t:4,opp:'gondo',again:1,ult:1,types:V5,speed:1.25,fill:250,marks:[0.35,0.68],saleT:12,margin:45,atk:A(10,5,{moves:['shuffle','swap','hard']}),ch:10,st3:{k:'off',v:35}},
  // 鬼辛：鬼化熊さん單挑，全部招式，絕招 2 次
- {t:5,opp:'kuma2',ult:1,types:V5,speed:1.40,fill:270,marks:[0.36,0.7],saleT:10,margin:30,atk:A(7,6,{moves:['steal','push','cover','hard','swap','speed','shuffle']}),ch:12,st3:{k:'time',v:300}},
+ {t:5,opp:'kuma2',ult:1,types:V5,speed:1.32,fill:255,marks:[0.36,0.7],saleT:10,margin:30,atk:A(9,5,{ivMin:7,moves:['steal','push','cover','hard','swap','speed','shuffle']}),ch:12,st3:{k:'time',v:300}},
 ];
 // 今日特賣品 (veg = board vegetable index when the stage asks you to collect it) and the win-condition variant
 const ITEMS=['完熟大番茄','早市高麗菜','特價紅蘿蔔','牛番茄','一整箱洋蔥','早起青蔥','九層塔','大根白蘿蔔','蒜頭一大袋','圓茄子','鮮香菇','紅辣椒','牛蒡','甜玉米','芋頭','冬筍'];
-const GOALS={3:{k:'item',veg:0,n:30},5:{k:'time',v:200},7:{k:'item',veg:5,n:25},9:{k:'time',v:200},12:{k:'time',v:210},13:{k:'item',veg:3,n:35}};
+const GOALS={3:{k:'item',veg:0,n:30},5:{k:'time',v:200},7:{k:'item',veg:5,n:25},9:{k:'time',v:240},12:{k:'time',v:210},13:{k:'item',veg:3,n:35}};
 const LEVELS=STAGE_DEF.map((d,i)=>{ const T0=TIERS[d.t], n=STAGE_DEF.slice(0,i).filter(x=>x.t===d.t).length+1, O=OPP[d.opp];
   const st3=d.st3.k==='first'?'第一次就過關':d.st3.k==='time'?(fmtT0(d.st3.v)+' 內通關'):('一局抵銷 '+d.st3.v+' 箱');
   return Object.assign({},d,{item:ITEMS[i],goal:GOALS[i]||{k:'fill'},boss:d.t>0&&n===STAGE_DEF.filter(x=>x.t===d.t).length,ultT:(d.ult&&O.ult)?ULT_T[d.t]:0,key:T0.key+'_'+n,tier:d.t,num:n,name:T0.name+(STAGE_DEF.filter(x=>x.t===d.t).length===1?'':' '+n),chili:T0.chili,attack:!!d.atk,
@@ -512,7 +512,7 @@ function update(dt){
     const AT=LEVELS[lvl].atk; if(AT&&!TUTR.on){ const over=marginOn?playT-LEVELS[lvl].margin:0;
       const iv=Math.max(AT.ivMin, AT.iv-over/12)*(rage?0.8:1); oppG+=dt/iv;
       if(oppG>=1){ oppG=0; oppAttack(AT,over); }
-      const LV=LEVELS[lvl]; if(LV.ultT&&ultUsed<(LV.boss?2:1)&&!spec){ ultG+=dt/LV.ultT*(rage?1.4:1); if(ultG>=1){ const OU=OPP[LV.opp]; if(OU.ultAnim&&!ANIM[OU.ultAnim]&&ANIMLD[OU.ultAnim]) ultG=0.97; /* its Flow clip is still downloading: hold the ultimate a moment */ else { ultG=0; ultUsed++; startUlt(); } } }
+      const LV=LEVELS[lvl]; if(LV.ultT&&ultUsed<(LV.boss?2:1)&&!spec){ ultG+=dt/LV.ultT*(rage?1.4:1); if(fill>=goal()*(ultUsed?0.8:0.45)) ultG=Math.max(ultG,1); if(ultG>=1){ const OU=OPP[LV.opp]; if(OU.ultAnim&&!ANIM[OU.ultAnim]&&ANIMLD[OU.ultAnim]) ultG=0.97; /* its Flow clip is still downloading: hold the ultimate a moment */ else { ultG=0; ultUsed++; startUlt(); } } }
       if(LV.boss&&!rage&&fill>=goal()*0.5){ rage=true; kumaSay(OPP[LV.opp].lines.rage||'認真起來了！','kuma_bell',true); shake=8; oppHitS={t:0,lv:1}; texts.push({s:'對手認真起來了！',t:0,x:L.inner.x+L.inner.w/2,y:L.inner.y+L.cell*3,small:true}); } }
     if(speedT>0&&state==='play') speedT-=dt; }
   if(swapFlash>0) swapFlash=Math.max(0,swapFlash-dt*1.5);
