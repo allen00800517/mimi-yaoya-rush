@@ -1561,10 +1561,10 @@ function chilis(n,x,y,s,align){ // chili badges: 0 = mild leaf, 1-4 = red chilis
 }
 function stampRow(i,x,y,w,fresh){ const n=3, sw=w/n, r=Math.min(sw*0.26,22);
   LEVELS[i].stamps.forEach((nm,k)=>{ const cx=x+sw*(k+0.5), on=SV.stamps[i][k];
-    ctx.save(); ctx.setLineDash([3,3]); ctx.beginPath(); ctx.arc(cx,y,r,0,7); ctx.lineWidth=1.5; ctx.strokeStyle='rgba(255,238,205,0.55)'; ctx.stroke(); ctx.restore();
+    ctx.save(); ctx.setLineDash([3,3]); ctx.beginPath(); ctx.arc(cx,y,r,0,7); ctx.lineWidth=1.5; ctx.strokeStyle=STINK?'rgba(90,52,24,0.55)':'rgba(255,238,205,0.55)'; ctx.stroke(); ctx.restore();
     if(on){ let sc=1; if(fresh&&fresh.includes(k)&&overlay){ const q=Math.min(1,Math.max(0,(overlay.t-0.6-k*0.25)/0.25)); sc=q<1?2.2-1.2*q:1; ctx.globalAlpha=Math.min(1,q*2)||0; }
       ctx.save(); ctx.translate(cx,y); ctx.rotate(-0.2); ctx.drawImage(IMG.stamp,-r*1.1*sc,-r*1.1*sc,r*2.2*sc,r*2.2*sc); ctx.restore(); ctx.globalAlpha=1; }
-    text(nm,cx,y+r+Math.max(10,r*0.6),Math.max(10,Math.min(13,sw*0.13)),on?'#ffe9b0':'rgba(255,238,205,0.6)','center',null,700); });
+    text(nm,cx,y+r+Math.max(10,r*0.6),Math.max(10,Math.min(13,sw*0.13)),STINK?(on?'#7a2c12':'rgba(90,52,24,0.7)'):(on?'#ffe9b0':'rgba(255,238,205,0.6)'),'center',null,700); });
 }
 function capsule(label,cx,cy,w,h,act){ // series-style title button (魚屋篇 navy / La Fraise wine / 八百屋篇 green)
   const p=1+0.025*Math.sin(T*4); ctx.save(); ctx.translate(cx,cy); ctx.scale(p,p);
@@ -1733,12 +1733,12 @@ function drawResult(o){
   // the prize is the headline
   { const y=H*0.085+SAT*0.5+tf*1.05, fs=Math.max(15,Math.min(W*0.05,22)); text(o.win?('搶到了！'+lv.item):('被搶走了… '+lv.item),W/2,y,fs,o.win?'#fff4dc':'rgba(255,238,205,0.7)','center','rgba(0,0,0,0.6)',900); }
   // one compact card: stage name, one line of stats, stamps
-  const px=W*0.08, pw=W*0.84, py=H*0.085+tf*1.9, ph=rs*9.2; glass(px,py,pw,ph,12);
-  let y=py+rs*1.4; text(lv.name,W/2,y,rs*1.05,'#fff4dc','center',null,900);
+  const pw=Math.min(W*0.84,rs*30), px=(W-pw)/2, py=H*0.085+tf*1.9, ph=rs*9.2; const PAPER=imgOk(IMG.btnA), INK=PAPER?'#3b2418':'#fff4dc'; if(PAPER) resCard(px,py,pw,ph); else glass(px,py,pw,ph,12);
+  let y=py+rs*1.4; text(lv.name,W/2,y,rs*1.05,INK,'center',null,900);
   y+=rs*1.9; { const parts=[[fmtT(o.time),o.rec.time],[o.chain+' 連鎖',o.rec.chain]]; ctx.font=`900 ${rs}px ${FONT}`;
     const segs=parts.map(([s,nw])=>({s,nw,w:ctx.measureText(s).width+(nw?rs*2.6:0)})), gap=rs*1.6, tot=segs.reduce((t,g)=>t+g.w,0)+gap*(segs.length-1); let x=W/2-tot/2;
-    segs.forEach(g=>{ text(g.s,x,y,rs,'#fff4dc','left',null,900); if(g.nw) text('新紀錄',x+g.w-rs*2.4,y,rs*0.62,'#ffe36b','left','#7a2c12',900); x+=g.w+gap; }); }
-  stampRow(lvl,px+pw*0.06,py+ph-rs*3.1,pw*0.88,o.newSt);
+    segs.forEach(g=>{ text(g.s,x,y,rs,INK,'left',null,900); if(g.nw) text('新紀錄',x+g.w-rs*2.4,y,rs*0.62,PAPER?'#c0301c':'#ffe36b','left',PAPER?null:'#7a2c12',900); x+=g.w+gap; }); }
+  STINK=PAPER; stampRow(lvl,px+pw*0.06,py+ph-rs*3.1,pw*0.88,o.newSt); STINK=false;
   let by=py+ph+H*0.05;
   const ann=o.oni?'……店裡的燈，好像怪怪的？':o.revealGeki?'還有更辣的？選單往下滑！':null;
   if(ann){ const q=Math.min(1,Math.max(0,(o.t-1.2)/0.3)); ctx.save(); ctx.globalAlpha*=q; text(ann,W/2,by,rs*1.05,'#ffe36b','center','#5a1a0a',900); ctx.restore(); by+=rs*2.2; }
@@ -1789,6 +1789,14 @@ function drawChoice(){ ctx.fillStyle='rgba(14,10,20,0.6)'; ctx.fillRect(0,0,W,H)
   uiBtn('直接開始',W/2,H*0.42+btnH(bw)*1.2,bw,()=>{ overlay=null; startLevel(0,false); },{});
   text('‹ 返回',W/2,H*0.42+btnH(bw)*2.3,fs*0.8,'#fff4dc','center','rgba(0,0,0,0.6)',700);
   UI.push({x:W*0.3,y:H*0.42+btnH(bw)*2.3-fs,w:W*0.4,h:fs*2,act:()=>{ overlay=null; }}); }
+let STINK=false; // 結算卡片是價格牌紙時，売切章的虛線圈與字改成深色墨
+function imgOk(im){ return !!(im&&im.complete&&im.naturalWidth); }
+// 結算卡片：價格牌紙（btnA）三段拼接，不拉伸；左端用右端鏡像，避免露出吊牌孔
+function resCard(x,y,w,h){ const im=IMG.btnA, iw=im.naturalWidth, ih=im.naturalHeight, k=h/ih, cap=Math.round(ih*0.16), cw=cap*k;
+  ctx.save(); ctx.shadowColor='rgba(0,0,0,0.5)'; ctx.shadowBlur=16; ctx.shadowOffsetY=6; rrect(x+4,y+4,w-8,h-8,8); ctx.fillStyle='rgba(60,30,10,0.6)'; ctx.fill(); ctx.restore();
+  ctx.save(); ctx.translate(x+cw,y); ctx.scale(-1,1); ctx.drawImage(im,iw-cap,0,cap,ih,0,0,cw,h); ctx.restore();
+  const mw=(w-2*cw)/k, sx0=Math.max(cap*1.6,(iw-mw)/2); ctx.drawImage(im,sx0,0,Math.min(mw,iw-cap-sx0),ih,x+cw-0.5,y,w-2*cw+1,h);
+  ctx.drawImage(im,iw-cap,0,cap,ih,x+w-cw,y,cw,h); }
 function drawPause(){
   ctx.fillStyle='rgba(14,10,20,0.6)'; ctx.fillRect(0,0,W,H);
   text('暫停中',W/2,H*0.3,Math.min(W*0.1,44),'#fff4dc','center','#1c2a4a',900);
