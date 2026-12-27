@@ -331,24 +331,25 @@ function startLevel(i,withTut,opt={}){
   got=LEVELS[lvl].types.map(()=>0); chain=0; maxChain=0; parts=[]; flyers=[]; texts=[]; bells=0; sale=null; cutin=null; banner=null; pile=[];
   fill=0; prevFill=0; marksDone=0; playT=0; marginOn=false; pending=0; armed=false; attT=0; kuma={img:'owner',t:9}; say=null; sayCD=0;
   runT=0; ownChain=0; offTotal=0; ultBlk=0; slow=!!opt.slow; paused=false; pauseReq=false; tut={}; update.dg=false;
-  ultG=0; ultUsed=0; rage=false; poseS={e:'n',t:9}; itemGot=0; swapN=0; loseWhy=''; oppG=0; ko=null; oppHitS={t:9,lv:0}; atkCount=0; spec=null; pendHard=0; armWait=0; coverN=0; speedT=0; swapFlash=0; assist={avail:!!opt.assist,on:!!opt.assist,plan:null,t:0};
+  ultG=0; ultUsed=0; rage=false; rageLook=false; blockFx=null; tipQ=[]; mimiOops={t:9}; mimiCheer={t:9}; poseS={e:'n',t:9}; itemGot=0; swapN=0; loseWhy=''; oppG=0; ko=null; oppHitS={t:9,lv:0}; atkCount=0; spec=null; pendHard=0; armWait=0; coverN=0; speedT=0; swapFlash=0; assist={avail:!!opt.assist,on:!!opt.assist,plan:null,t:0};
   if(LEVELS[i].opp==='kuma'||LEVELS[i].opp==='kuma2') kuma={img:'owner',t:9};
   active=null; state='dialog'; panStart=1e9;
   const lines=LEVELS[lvl].intro;
   overlay={kind:'dialog',lines,idx:0,t:0,lt:0,skip:!(lvl===0&&!SV.played)};
   if(opt.slow&&!opt.again){ overlay.lines=[['kuma','別急別急，先喝口茶。\n這次菜會掉得慢一點，\n客人也會讓著妳，慢慢來！','t']]; overlay.skip=false; }
-  if(opt.assist){ overlay.lines=[['kuma','真拿妳沒辦法……\n這次我幫妳挑幾樣！\n想自己來的時候，摸一下盤面就好。']]; overlay.skip=false; }
+  if(opt.assist){ overlay.lines=[['kuma','真拿妳沒辦法……\n這次我幫妳挑幾樣！\n想自己來的時候，摸一下盤面就好。','a']]; overlay.skip=false; }
 }
 function beginPlay(){
   overlay=null; state='play'; playBgm(bgmKey()); panStart=T;
   SV.tries[lvl]=(SV.tries[lvl]||0)+1; if(lvl===0) SV.played=true; saveSV();
   if(TUTR.on){ tutGo(0); return; }
+  if(assist.on) setTimeout(()=>{ if(assist.on&&state==='play') kumaCome(); },500);
   spawn(); if(LEVELS[lvl].start.replace(/\n/g,'').length<=24) kumaSay(LEVELS[lvl].start,'owner',true); // long openers were already shown in the intro dialog
   for(const k of (LEVELS[lvl].tips||[])) tip(k);
   { const g=LEVELS[lvl].goal; if(g.k==='time') tip('time'); if(g.k==='item') tip('item'); if(LEVELS[lvl].boss) tip('boss'); }
 }
-function tip(k){ if(SV.tips[k]||TUTR.on) return false; SV.tips[k]=1; saveSV(); const tx=TIPS[k]; if(!tx) return false;
-  if(TUTR.card){ const prev=TUTR.card.next; TUTR.card.next=()=>{ if(prev) prev(); tutCard(tx); }; } else tutCard(tx); return true; }
+function tip(k){ if(SV.tips[k]||TUTR.on) return false; SV.tips[k]=1; saveSV(); const tx=TIPS[k]; if(!tx) return false; const go=()=>{ tutCard(tx); TUTR.card.tk=k; }; if(TUTR.card) tipQ.push(go); else go(); return true; }
+let tipQ=[]; // 同時有好幾張說明卡時排隊，一張一張出
 
 /* ---------- 甘口 tutorial: one idea per step, big text, waits for the player ---------- */
 // veg ids: 0 tomato, 2 eggplant, 3 corn, 4 pepper
@@ -369,9 +370,9 @@ const TSTEPS=[
 ];
 function tutCard(text,arrow,next){ TUTR.card={text,arrow,t:0,next}; cutin=null; for(const f of flyers) if(!f.done&&!f.rev&&!f.hit) addPile(f.type); flyers=[]; parts=[]; texts=[]; say=null; }
 function tutGo(i){ TUTR.step=i; TUTR.act=null; const st=TSTEPS[i];
-  if(!st){ tutCard('接下來看妳自己的囉！\n把籃子塞到滿出來吧！',null,()=>{ TUTR.on=false; SV.tutDone=1; saveSV(); state='play'; spawn(); kumaSay(LEVELS[0].start,'owner',true); }); return; }
+  if(!st){ tutCard('接下來看妳自己的囉！\n把籃子塞到滿出來吧！',null,()=>{ TUTR.on=false; SV.tutDone=1; saveSV(); state='play'; spawn(); kumaSay(LEVELS[0].start,'owner',true); }); TUTR.card.tk='go'; return; }
   if(st.setup){ const g=st.setup(); if(g) grid=g; }
-  tutCard(st.card,st.arrow,()=>{ tutArm(i); });
+  tutCard(st.card,st.arrow,()=>{ tutArm(i); }); if(!st.arrow&&TIPX['tu'+i]) TUTR.card.tk='tu'+i;
 }
 function tutArm(i){ const st=TSTEPS[i]; TUTR.snap={g:snapshot(),fill}; TUTR.placedOK=undefined; TUTR.act={ok:st.ok,h1:st.h1,h2:st.h2}; state='play'; {
     const nx=TSTEPS[i+1]; queue=[nx?nx.pair.slice():mkPair(),mkPair(),mkPair()]; cashT=0;
@@ -383,13 +384,50 @@ function tutAfterResolve(){ // called when the board settles during the tutorial
   if(TUTR.placedOK===false&&TUTR.snap){ const sn=TUTR.snap; grid=newGrid(); sn.g.forEach((row,r)=>row.forEach((t,c)=>{ if(t!==null) grid[r][c]=mkCell(t,r); })); fill=prevFill=sn.fill;
     texts.push({s:'差一點！再試一次～',t:0,x:L.inner.x+L.inner.w/2,y:L.by+L.cell*4.5,small:true}); tutArm(TUTR.step); return; }
   TUTR.placedOK=undefined;
-  if(st&&st.after&&!TUTR.afterShown){ TUTR.afterShown=1; tutCard(st.after.text,st.after.arrow,()=>{ TUTR.afterShown=0; tutGo(TUTR.step+1); }); return; }
+  if(st&&st.after&&!TUTR.afterShown){ TUTR.afterShown=1; tutCard(st.after.text,st.after.arrow,()=>{ TUTR.afterShown=0; tutGo(TUTR.step+1); }); if(!st.after.arrow) TUTR.card.tk='chain'; return; }
   tutGo(TUTR.step+1);
 }
-function tutTap(){ const c=TUTR.card; if(!c||c.t<0.6) return; sfx.tick(); TUTR.card=null; if(c.next) c.next(); }
+function tutTap(){ const c=TUTR.card; if(!c||c.t<0.6) return; sfx.tick(); TUTR.card=null; if(c.next) c.next(); if(!TUTR.card&&tipQ.length) tipQ.shift()(); }
 function skipTutorial(){ TUTR={on:false,run:false}; grid=newGrid(); fill=prevFill=0; marksDone=0; active=null; state='play'; spawn(); }
 function tutLanding(x,rot){ let r=0; while(fits(x,r+1,rot)) r++; const c=[[x,r],[x+DX[rot],r+DY[rot]]];
   if(DX[rot]!==0){ for(const p of c){ let rr=p[1]; while(rr+1<ROWS&&!grid[rr+1][p[0]]) rr++; p[1]=rr; } } return c; }
+// 圖解說明：t 標題、ic 招式圖示、e 熊さん表情、s 一兩行說明、d(畫圖) 收到 (cx,cy,w,h,u,t)
+const chalk=(x,y,l,a=0)=>{ ctx.save(); ctx.translate(x,y); ctx.rotate(a); ctx.lineCap='round'; ctx.lineJoin='round'; ctx.lineWidth=Math.max(2.5,l*0.13); ctx.strokeStyle='rgba(255,250,230,0.92)'; ctx.beginPath(); ctx.moveTo(-l*0.5,0); ctx.lineTo(l*0.45,0); ctx.moveTo(l*0.16,-l*0.28); ctx.lineTo(l*0.48,0); ctx.lineTo(l*0.16,l*0.28); ctx.stroke(); ctx.restore(); };
+const V=(k,x,y,u,r)=>pic('veg_'+k,x,y,u,u,r), BX=(k,x,y,u,r)=>pic(k,x,y,u*0.98,u*0.98,r), note=(s,x,y,f,c)=>text(s,x,y,f,c||'#fff6dc','center',null,900);
+const TIPX={
+ tu0:{t:'左右滑動',e:'h',s:'滑動畫面，移到發光的那一排，\n再往下撥一下，直接放下去！',d:(x,y,w,h,u,t)=>{ const dx=Math.sin(t*2.6)*u*0.9; V('tomato',x+dx,y-u*1.0,u); V('tomato',x+dx,y,u); chalk(x-u*2.1,y-u*0.5,u*0.9,Math.PI); chalk(x+u*2.1,y-u*0.5,u*0.9); chalk(x,y+u*1.25,u*0.9,Math.PI/2); }},
+ tu1:{t:'點一下轉方向',e:'n',s:'點右半邊往右轉，\n點左半邊往左轉。',d:(x,y,w,h,u,t)=>{ const q=Math.floor(t/0.9)%4*Math.PI/2+Math.min(1,(t%0.9)/0.2)*Math.PI/2-Math.PI/2; V('corn',x,y+u*0.3,u); V('pepper',x+Math.sin(q)*u,y+u*0.3-Math.cos(q)*u,u); pic('rb_ccw',x-u*2.2,y+u*0.2,u*1.3,u*1.3); pic('rb_cw',x+u*2.2,y+u*0.2,u*1.3,u*1.3); }},
+ tu2:{t:'湊 4 個',e:'h',s:'同樣的菜湊滿 4 個，\n就會消掉！',d:(x,y,w,h,u,t)=>{ const p=(t%2.4), g=p>1.2; for(let i=0;i<4;i++){ const q=g?Math.min(1,(p-1.2)/0.35):0; if(q<1) V('tomato',x-u*2.1+i*u*0.98,y+(i===3&&p<0.5?-(0.5-p)*u*4:0),u*(1+q*0.35)); } if(g) note('消掉！',x-u*0.6,y,u*0.8,'#ffe36b'); note('× 4',x+u*2.5,y,u*0.72); }},
+ tu3:{t:'試試看',e:'o',s:'放下去之後，\n看看會發生什麼事？',d:(x,y,w,h,u,t)=>{ for(let i=0;i<3;i++){ V('eggplant',x-u*0.55,y+u*(i-0.4),u*0.95); V('tomato',x+u*0.45,y+u*(i-0.4),u*0.95); } V('eggplant',x-u*0.55,y-u*(1.5-0.12*Math.sin(t*5)),u*0.95); note('？',x+u*2.1,y,u*1.5,'#ffe36b'); }},
+ chain:{t:'這就是連鎖！',e:'a',s:'一次接連消好幾組，\n籃子裝得更快！',d:(x,y,w,h,u,t)=>{ for(let i=0;i<4;i++) V('eggplant',x-u*2.3+(i%2)*u*0.85,y-u*0.5+((i/2)|0)*u*0.85,u*0.85); chalk(x-u*0.5,y,u*0.8); for(let i=0;i<4;i++) V('tomato',x+u*0.45+(i%2)*u*0.85,y-u*0.5+((i/2)|0)*u*0.85,u*0.85); note('1',x-u*1.9,y-u*1.35,u*0.75,'#ffe36b'); note('2 連鎖！',x+u*0.95,y-u*1.4,u*0.75,'#ffe36b'); }},
+ sale:{t:'限時大特賣',e:'a',s:'消掉的菜算兩倍！\n放在「放這裡」就能打出大連鎖。',d:(x,y,w,h,u,t)=>{ pic('noren_sale',x,y-u*0.75,u*4.6,u*1.7); ['tomato','corn','pepper'].forEach((v,i)=>V(v,x-u*1.9+i*u*1.05,y+u*0.95+Math.sin(t*6+i)*u*0.1,u)); note('× 2',x+u*1.8,y+u*0.95,u*1.1,'#ffe36b'); }},
+ go:{t:'換妳上場',e:'a',s:'接下來看妳自己的囉！\n把籃子塞到滿出來吧！',d:(x,y,w,h,u,t)=>{ stand('s_mimi_c',x+u*0.6,y+h*0.56,u*4.4,h*1.12); }},
+ danger:{t:'小心「✕」',e:'x',s:'菜堆到「✕」就輸了！\n記得多消一點。',d:(x,y,w,h,u,t)=>{ const q=u*0.72, ks=['tomato','corn','pepper','eggplant','corn']; for(let c=0;c<3;c++) for(let r=0;r<(c===1?4:3);r++) V(ks[(r*2+c*3)%5],x-u*1.5+c*q,y+u*1.35-r*q,q); const p=0.75+0.25*Math.sin(t*7); ctx.save(); ctx.lineCap='round'; ctx.lineWidth=q*0.18; ctx.strokeStyle=`rgba(255,96,72,${p})`; const cx=x-u*1.5+q, cy=y+u*1.35-4*q; ctx.beginPath(); ctx.moveTo(cx-q*0.3,cy-q*0.3); ctx.lineTo(cx+q*0.3,cy+q*0.3); ctx.moveTo(cx+q*0.3,cy-q*0.3); ctx.lineTo(cx-q*0.3,cy+q*0.3); ctx.stroke(); ctx.restore(); stand('s_mimi_d',x+u*1.5,y+h*0.5,u*2.6,h*0.98); }},
+ gauge:{t:'客人來搶貨了',e:'n',s:'客人的量表滿了，\n就會丟紙箱過來！',d:(x,y,w,h,u,t)=>{ const O=OPP[LEVELS[lvl].opp], q=Math.min(1,(t%2.6)/1.6), gw=u*2.5; miniFace(O,x-u*1.7,y-u*0.35,u*0.95); rrect(x-u*1.7-gw/2,y+u*0.95,gw,u*0.42,u*0.2); ctx.fillStyle='#2a1a12'; ctx.fill(); rrect(x-u*1.7-gw/2+2,y+u*0.95+2,Math.max(u*0.3,(gw-4)*q),u*0.42-4,u*0.16); ctx.fillStyle=q>=1?'#ff6a3a':'#a98be0'; ctx.fill(); chalk(x+u*0.35,y,u*0.8); if(q>=1){ BX('crate',x+u*1.75,y-u*0.3,u*1.5,Math.sin(t*20)*0.05); } else { ctx.save(); ctx.globalAlpha*=0.3; BX('crate',x+u*1.75,y-u*0.3,u*1.5); ctx.restore(); } }},
+ crate:{t:'紙箱預告',ic:'crate',e:'h',s:'上面出現紙箱預告！\n再放兩手就會掉下來。',d:(x,y,w,h,u,t)=>{ for(let i=0;i<3;i++) BX('crate',x-u*1.1+i*u*1.1,y-u*1.05+Math.sin(t*6+i)*2,u*0.95); chalk(x-u*1.75,y+u*0.15,u*0.7,Math.PI/2); chalk(x+u*1.75,y+u*0.15,u*0.7,Math.PI/2); note('再放 2 手',x,y+u*0.2,u*0.5,'#ffe36b'); ['tomato','corn','pepper','eggplant'].forEach((v,i)=>V(v,x-u*1.5+i*u,y+u*1.3,u*0.95)); }},
+ crateBreak:{t:'拆開紙箱',ic:'crate',e:'h',s:'在紙箱旁邊消菜，\n紙箱就會拆開！',d:(x,y,w,h,u,t)=>{ const g=(t%2.4)>1.1; if(!g) for(let i=0;i<4;i++) V('tomato',x-u*2.6+i*u*0.82,y,u*0.85); else note('消掉！',x-u*1.4,y,u*0.7,'#ffe36b'); chalk(x+u*0.75,y,u*0.6); BX(g?'crate_open':'crate',x+u*1.95,y,u*1.45); }},
+ offset:{t:'推回去',ic:'crate',e:'a',s:'紙箱預告時打出連鎖，\n就能把紙箱推回去！',d:(x,y,w,h,u,t)=>{ const q=(t%2)/2; pic('sh_mimi_atk',x-u*1.7,y-u*0.2,u*2.3,u*1.8); chalk(x-u*0.05,y,u*0.8); BX('crate',x+u*(1.1+q*1.6),y-Math.sin(q*Math.PI)*u*0.8,u*1.15,q*5); pic('fx_g2',x+u*1.5,y+u*1.25,u*2.4,u*0.9); }},
+ margin:{t:'客人越來越多',ic:'speed',e:'o',s:'時間越久客人越多，\n菜會掉得越來越快！',d:(x,y,w,h,u,t)=>{ const n=1+Math.floor((t%3.2)/0.5), F=['sumiko','ichika','akari','tetsuo','chinei','akane']; F.forEach((k,i)=>{ if(i<n) miniFace(OPP[k],x-u*2.2+(i%3)*u*1.45,y-u*0.7+((i/3)|0)*u*1.45,u*0.62); }); pic('mv_speed',x+u*2.2,y,u*1.6,u*1.6); }},
+ steal:{t:'偷菜',ic:'steal',e:'x',s:'籃子裡的菜會被搶走！\n預告時打 2 連鎖以上就能擋下。',d:(x,y,w,h,u,t)=>{ const O=OPP[LEVELS[lvl].opp], q=(t%1.8)/1.8; pic('basket_back',x-u*1.6,y+u*0.3,u*2.2,u*2.2); V('corn',x-u*1.8,y+u*0.35,u*0.8); V('pepper',x-u*1.3,y+u*0.4,u*0.8); pic('basket_front',x-u*1.6,y+u*0.3,u*2.2,u*2.2); V('tomato',x-u*1.4+q*u*2.9,y-Math.sin(q*Math.PI)*u*1.5,u*0.85,q*6); miniFace(O,x+u*1.8,y+u*0.3,u*0.95); }},
+ hard:{t:'硬紙箱',ic:'hard',e:'o',s:'很結實！\n旁邊要消兩次才會拆開。',d:(x,y,w,h,u,t)=>{ const g=Math.floor(t/0.9)%4; ['crate_hard','crate','crate_open'].forEach((k,i)=>{ ctx.save(); if(i>g) ctx.globalAlpha*=0.25; BX(k,x-u*2.0+i*u*2.0,y-u*0.1,u*1.25); ctx.restore(); if(i<2) chalk(x-u*1.0+i*u*2.0,y-u*0.1,u*0.5); }); note('消 1 次',x-u*1.0,y+u*1.05,u*0.45,'#ffe36b'); note('消 2 次',x+u*1.0,y+u*1.05,u*0.45,'#ffe36b'); }},
+ cover:{t:'遮 NEXT',ic:'cover',e:'o',s:'暫時看不到下一組！\n預告時打 2 連鎖以上就能擋下。',d:(x,y,w,h,u,t)=>{ V('tomato',x-u*1.7,y-u*0.55,u*1.05); V('corn',x-u*1.7,y+u*0.5,u*1.05); note('NEXT',x-u*1.7,y-u*1.45,u*0.45); chalk(x-u*0.2,y,u*0.8); pic('ui_cover',x+u*1.4,y+u*0.05,u*2.2,h*0.95,Math.sin(t*2.2)*0.03); }},
+ push:{t:'推高一排',ic:'push',e:'o',s:'底下會頂上來一排紙箱，\n空的那一格是突破口！',d:(x,y,w,h,u,t)=>{ const q=Math.min(1,(t%2.2)/0.5), up=(1-q)*u*0.9; ['corn','tomato','tomato','pepper','eggplant'].forEach((v,i)=>V(v,x-u*2+i*u,y+up,u*0.95)); for(let i=0;i<5;i++) if(i!==3) BX('crate',x-u*2+i*u,y+u+up,u*0.95); chalk(x+u*1,y+u*1.05+up*0.4,u*0.6,-Math.PI/2); }},
+ swap:{t:'換 NEXT',ic:'swap',e:'o',s:'下一組會被換掉！\n預告時打 2 連鎖以上就能擋下。',d:(x,y,w,h,u,t)=>{ V('tomato',x-u*1.8,y-u*0.5,u*1.05); V('tomato',x-u*1.8,y+u*0.55,u*1.05); pic('mv_swap',x,y,u*1.3,u*1.3,t*2); V('corn',x+u*1.8,y-u*0.5,u*1.05); V('eggplant',x+u*1.8,y+u*0.55,u*1.05); }},
+ speed:{t:'催促',ic:'speed',e:'x',s:'一陣子菜會掉得特別快！\n先別堆太高。',d:(x,y,w,h,u,t)=>{ for(let i=0;i<3;i++){ const q=(t*1.3+i*0.37)%1; ctx.save(); ctx.globalAlpha*=Math.min(1,(1-q)*4); V(['pepper','tomato','corn'][i],x-u*2+i*u*1.3,y-u*1.5+q*u*3,u); ctx.restore(); chalk(x-u*2+i*u*1.3,y-u*2.0+q*u*3,u*0.4,Math.PI/2); } pic('mv_speed',x+u*2.0,y,u*1.7,u*1.7,Math.sin(t*18)*0.05); }},
+ shuffle:{t:'洗牌',ic:'shuffle',e:'o',s:'幾顆菜會被換成別的顏色！\n預告時打 2 連鎖以上就能擋下。',d:(x,y,w,h,u,t)=>{ const g=(t%2.2)>1.1, A=['tomato','tomato','corn','corn'], B=['tomato','eggplant','pepper','corn'], K=g?B:A; K.forEach((v,i)=>V(v,x-u*1.95+(i%2)*u*1.05,y-u*0.5+((i/2)|0)*u*1.05,u)); chalk(x+u*0.35,y,u*0.7); pic('mv_shuffle',x+u*1.9,y,u*1.8,u*1.8,g?t*3:0); }},
+ ult:{t:'絕招預告',ic:'ult',e:'x',s:'客人要放絕招了！\n預告時打 3 連鎖以上就能擋下！',d:(x,y,w,h,u,t)=>{ const O=OPP[LEVELS[lvl].opp]; if(!stand('s_'+O.face+'_h',x+u*1.3,y+h*0.56,u*3.3,h*1.08)) miniFace(O,x+u*1.4,y,u*1.1); pic('mv_ult',x-u*1.7,y-u*0.1,u*1.9*(1+0.06*Math.sin(t*9)),u*1.9); note('3 連鎖以上！',x-u*1.6,y+u*1.35,u*0.5,'#ffe36b'); }},
+ time:{t:'限時搶購',e:'n',s:'時間到就搶輸了！\n要在時間內把籃子塞滿。',d:(x,y,w,h,u,t)=>{ const g=LEVELS[lvl].goal, w2=u*3.1; pic('basket_back',x-u*1.7,y,u*2.3,u*2.3); lootPic(lvl,x-u*1.7,y-u*0.05,u*1.4); pic('basket_front',x-u*1.7,y,u*2.3,u*2.3); if(!panel(x+u*1.35-w2/2,y-u*0.7,w2,u*1.4,true)){ ctx.fillStyle='#b0281a'; ctx.fillRect(x+u*1.35-w2/2,y-u*0.7,w2,u*1.4); } note(fmtT0(g.k==='time'?goalSec():180),x+u*1.35,y+1,u*0.95); }},
+ item:{t:'今日特賣品',e:'n',s:'籃子塞滿之外，\n指定的菜也要消夠！',d:(x,y,w,h,u,t)=>{ const g=LEVELS[lvl].goal; pic('basket_back',x-u*1.8,y,u*2.2,u*2.2); lootPic(lvl,x-u*1.8,y-u*0.05,u*1.35); pic('basket_front',x-u*1.8,y,u*2.2,u*2.2); note('＋',x-u*0.25,y,u*0.9); if(g.k==='item'){ V(VEG[g.veg].k,x+u*0.95,y,u*1.4); note('× '+g.n,x+u*2.35,y,u*0.8,'#ffe36b'); } }},
+ boss:{t:'最後一位客人',e:'n',s:'籃子過半之後，\n對手會認真起來，小心！',d:(x,y,w,h,u,t)=>{ const O=OPP[LEVELS[lvl].opp]; if(!stand('s_'+O.face+'_a',x+u*0.9,y+h*0.56,u*4,h*1.08)) miniFace(O,x+u*0.9,y,u*1.2); rrect(x-u*2.8,y-u*0.55,u*2.1,u*1.1,u*0.5); ctx.fillStyle='#c8281a'; ctx.fill(); ctx.lineWidth=2; ctx.strokeStyle='#ffe9b0'; ctx.stroke(); note('BOSS',x-u*1.75,y+1,u*0.68); }},
+};
+function drawLesson(c){ const X=TIPX[c.tk], t=c.t, fs=Math.max(15.5,Math.min(W*0.044,20)), cw=Math.min(W*0.94,430), x0=(W-cw)/2, bh=Math.min(cw*0.66,H*0.35), ls=X.s.split('\n'), th=fs*(ls.length*1.45+2.5), tot=bh+th+fs*0.6, y0=Math.max(SAT+fs*2.2,Math.min(H*0.42-tot/2,H-tot-20)), pop=t<0.18?backOut(t/0.18):1, f=Math.max(9,cw*0.026);
+  ctx.fillStyle='rgba(24,14,8,0.66)'; ctx.fillRect(0,0,W,H); ctx.save(); ctx.translate(W/2,y0+tot/2); ctx.scale(pop,pop); ctx.translate(-W/2,-(y0+tot/2));
+  slate(x0+f,y0+f,cw-f*2,bh-f*2,f); const kw=cw*0.3, ax=x0+f*1.6, aw=cw*0.7-f*1.6, tr=fs*1.75, ay=y0+f*1.4+tr, ah=bh-f*3-tr;
+  { let tx=x0+f*2.4; if(X.ic&&mvIcon(X.ic,tx+fs*0.8,y0+f+fs*1.1,fs*0.8)) tx+=fs*1.95; text(X.t,tx,y0+f+fs*1.15,fs*1.12,'#ffe36b','left',null,900); }
+  ctx.save(); ctx.beginPath(); ctx.rect(0,0,W,y0+bh+fs*0.4); ctx.clip(); stand('s_kuma_'+X.e,x0+cw-kw*0.46,y0+bh+bh*0.24,kw*1.4,bh*1.16); ctx.restore();
+  ctx.save(); ctx.beginPath(); ctx.rect(x0+f,y0+f,cw-f*2,bh-f*1.6); ctx.clip(); X.d(ax+aw/2,ay+ah/2,aw,ah,Math.min(ah/3.2,aw/5.9),t); ctx.restore();
+  const py=y0+bh+fs*0.1; nine(IMG.dialog,x0,py,cw,th,0.12); ls.forEach((l,i)=>text(l,x0+fs*1.2,py+fs*1.25+i*fs*1.45,Math.min(fs,(cw-fs*2.2)/Math.max(...ls.map(q=>q.length))),'#3b2418','left',null,900));
+  const ready=t>=0.6; text(ready?'點一下繼續 ▶':'…',x0+cw-fs*1.1,py+th-fs*0.85+(ready?Math.sin(T*6)*2:0),fs*0.75,ready?'#b0381a':'rgba(59,36,24,0.3)','right',null,900); ctx.restore(); return true; }
 function drawTutorial(){
   if(!TUTR.on&&!(TUTR.card)) return;
   const fs=Math.max(17,Math.min(W*0.05,24));
@@ -403,7 +441,7 @@ function drawTutorial(){
     text(msg,tcx,py+th*0.46,fz,ok?'#fff8e6':'#3b2418','center',null,900);
     if(ok){ text('▼',L.bx+(active.x+0.5)*L.cell,L.by+L.cell*1.6+Math.sin(T*8)*4,fs*1.1,'#ffe36b','center','#7a2c12',900); } }
   // explanation card: waits for a tap
-  const c=TUTR.card; if(!c) return;
+  const c=TUTR.card; if(!c) return; if(c.tk&&TIPX[c.tk]&&imgOk(IMG.s_kuma_n)&&drawLesson(c)) return;
   ctx.fillStyle='rgba(24,14,8,0.6)'; ctx.beginPath(); ctx.rect(0,0,W,H); if(c.arrow==='list'||c.arrow==='mark') ctx.rect(L.list.x-4,L.list.y-4,L.list.w+8,L.list.h+8); ctx.fill('evenodd');
   if(c.arrow==='list'||c.arrow==='mark'){ const S=L.list, tx=c.arrow==='mark'?L.track.lx+L.track.tw*MARKS_()[0]:S.x+S.w/2, ty=S.y-8+Math.sin(T*7)*6;
     ctx.save(); rrect(S.x-4,S.y-4,S.w+8,S.h+8,10); ctx.lineWidth=4; ctx.strokeStyle=`rgba(255,226,110,${0.6+0.4*Math.sin(T*6)})`; ctx.stroke(); ctx.restore();
@@ -510,6 +548,7 @@ function update(dt){
   if(state==='title'||state==='menu'||paused||TUTR.card){ titleT+=dt; for(const tx of texts) tx.t+=dt; texts=texts.filter(t=>t.t<1.3);
     if(state==='title'){ for(const p of parts){ p.t+=dt; p.vy+=p.g*dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.r*=0.985; } parts=parts.filter(p=>p.t<p.life); }
     return; }
+  if(blockFx){ blockFx.t+=dt; oppHitS.t+=dt*0.2; if(blockFx.t<1.25) return; blockFx=null; } // 停一拍，讓「擋下絕招」有份量
   cashT+=dt; if(!overlay&&!banner&&!(sale&&sale.loading)&&(state==='play'||state==='resolve')) runT+=dt; // 演出、特賣換盤面的時間不算
   if(timeUp()&&state==='play'&&!sale&&!banner&&!ko){ loseWhy='time'; endRun(false); return; } /* 連鎖或特賣還沒結束時先不判，等 check() 結算 */
   if(hintT>0&&state==='play') hintT-=dt; shake=Math.max(0,shake-dt*18); basketBounce=Math.max(0,basketBounce-dt*3);
@@ -517,11 +556,11 @@ function update(dt){
   if(pauseReq){ if(ko||overlay) pauseReq=false; else if(!banner&&!cutin&&!(sale&&sale.loading)){ autoPause(); if(paused){ pauseReq=false; return; } } }
   { const dg=state==='play'&&!sale&&grid&&grid[3].some(c=>c); if(dg!==update.dg){ update.dg=dg; setDangerTempo(dg); if(dg) mimiShout('danger'); } }
   if(cutin){ cutin.t+=dt; if(cutin.t>1.35) cutin=null; }
-  oppHitS.t+=dt; poseS.t+=dt; mimiHit.t+=dt; mimiPose.t+=dt; if(mimiSay){ mimiSay.t+=dt; if(mimiSay.t>1.8) mimiSay=null; } if(ko){ ko.t+=dt; if(ko.t>2.1) finishKO(); }
+  oppHitS.t+=dt; poseS.t+=dt; mimiHit.t+=dt; mimiOops.t+=dt; mimiCheer.t+=dt; mimiPose.t+=dt; if(mimiSay){ mimiSay.t+=dt; if(mimiSay.t>1.8) mimiSay=null; } if(ko){ ko.t+=dt; if(ko.t>2.5) finishKO(); }
   if(say){ say.t+=dt; if(say.t>2.4) say=null; } sayCD-=dt; kuma.t+=dt;
   // 絕招曲：對手放絕招後一直循環播放，直到蜜蜜的大特賣（startSale2 換成 sale 曲）或本局結束（endRun）才換掉
   if(VIEW.on&&state==='play'){ active=null; if(banner){ banner.t+=dt; if(banner.t>=banner.d){ const f=banner.done; banner=null; if(f) f(); spec=null; armed=false; } } return; } // 動作檢視：盤面凍結，只跑演出計時
-  if(update.dg&&TUTR.run&&!TUTR.dangerShown&&!sale){ TUTR.dangerShown=1; SV.tips.danger=1; tutCard(TIPS.danger); }
+  if(update.dg&&TUTR.run&&!TUTR.dangerShown&&!sale){ TUTR.dangerShown=1; SV.tips.danger=1; tutCard(TIPS.danger); TUTR.card.tk='danger'; }
   else if(update.dg&&!TUTR.on&&!sale&&!banner&&!ko&&!overlay&&state==='play') tip('danger');
   if(update.dg&&!update.dgSaid){ update.dgSaid=true; { const dl=OPP[LEVELS[lvl].opp].lines.danger; if(dl) kumaSay(dl,'owner'); } } if(!update.dg) update.dgSaid=false;
   if((state==='play'||state==='resolve')&&!sale&&!banner){ playT+=dt;
@@ -530,6 +569,7 @@ function update(dt){
       const iv=Math.max(AT.ivMin, AT.iv-over/12)*(rage?0.8:1); oppG+=dt/iv;
       if(oppG>=1){ oppG=0; oppAttack(AT,over); }
       const LV=LEVELS[lvl]; if(LV.ultT&&ultUsed<(LV.boss?2:1)&&!spec){ ultG+=dt/LV.ultT*(rage?1.4:1); if(fill>=goal()*(ultUsed?0.8:0.45)) ultG=Math.max(ultG,1); if(ultG>=1){ const OU=OPP[LV.opp]; if(OU.ultAnim&&!ANIM[OU.ultAnim]&&ANIMLD[OU.ultAnim]) ultG=0.97; /* its Flow clip is still downloading: hold the ultimate a moment */ else { ultG=0; ultUsed++; startUlt(); } } }
+      if(LV.again&&!LV.boss&&!rageLook&&fill>=goal()*0.5){ rageLook=true; kumaSay(OPP[LV.opp].lines.rage||'認真起來了！','kuma_bell',true); shake=5; oppHitS={t:0,lv:1}; }
       if(LV.boss&&!rage&&fill>=goal()*0.5){ rage=true; kumaSay(OPP[LV.opp].lines.rage||'認真起來了！','kuma_bell',true); shake=8; oppHitS={t:0,lv:1}; texts.push({s:'對手認真起來了！',t:0,x:L.inner.x+L.inner.w/2,y:L.inner.y+L.cell*3,small:true}); } }
     if(speedT>0&&state==='play') speedT-=dt; }
   if(swapFlash>0) swapFlash=Math.max(0,swapFlash-dt*1.5);
@@ -575,7 +615,7 @@ function check(){
   if(!gs.length){
     const n=chain; chain=0;
     if(sale){
-      if(sale.loading){ sale.loading=false; state='play'; spawn(); if(TUTR.on&&!TUTR.saleCard){ TUTR.saleCard=1; tutCard('大特賣中！消掉的菜算兩倍！\n照著「放這裡」放下去，\n就能打出大連鎖！'); } return; }
+      if(sale.loading){ sale.loading=false; state='play'; spawn(); if(TUTR.on&&!TUTR.saleCard){ TUTR.saleCard=1; tutCard('大特賣中！消掉的菜算兩倍！\n照著「放這裡」放下去，\n就能打出大連鎖！'); TUTR.card.tk='sale'; } return; }
       if(n>=sale.n&&sale.count<4){ const add=n>=5?2:n>=3?1:0; if(add){ sale.time=Math.min(LEVELS[lvl].saleT+5,sale.time+add); texts.push({s:'+'+add+' 秒',t:0,x:L.inner.x+L.inner.w/2,y:L.inner.y+L.cell*2.2,small:true}); } }
       const capNow= marksDone<MARKS_().length ? MARKS_()[marksDone]*goal()*0.95 : goal();
       if(sale.time<=0||fill>=capNow-0.01||sale.count>=4||grid[1][2]){ if(fill>=capNow-0.01&&sale.time>0) texts.push({s:'籃子裝到刻度了！',t:0,x:L.inner.x+L.inner.w/2,y:L.inner.y+L.cell*3,small:true}); endSale(); return; }
@@ -600,14 +640,14 @@ function check(){
   if(!sale&&!TUTR.on&&!tut.clear&&OPP[LEVELS[lvl].opp].lines.first){ tut.clear=1; kumaSay(OPP[LEVELS[lvl].opp].lines.first,'owner',true); }
   if(!sale&&(pending>0||spec)){ let pw=chain===1?2:chain*3, blk=null;
     if(spec){ const u=Math.min(pw,spec.hp); spec.hp-=u; pw-=u; if(spec.hp<=0){ const wasUlt=spec.kind==='ult'; blk=wasUlt?'絕招':MOVE[spec.kind].n; spec=null;
-      if(wasUlt){ ultBlk++; const O=OPP[LEVELS[lvl].opp]; oppHitS={t:0,lv:3}; shake=14; kumaSay(O.lines.ultFail||O.lines.off||O.lines.hurt,'kuma_oops',true); texts.push({s:'擋下絕招！',t:0,x:L.inner.x+L.inner.w/2,y:L.inner.y+L.cell*1.4,small:true}); } } }
+      if(wasUlt){ ultBlk++; const O=OPP[LEVELS[lvl].opp]; oppHitS={t:0,lv:3}; shake=14; kumaSay(O.lines.ultFail||O.lines.off||O.lines.hurt,'kuma_oops',true); blockFx={t:0}; mimiCheer={t:0}; } } }
     const c=Math.min(pending,pw); pending-=c; pendHard=Math.min(pendHard,pending); offTotal+=c;
     if(blk!=='絕招') texts.push({s:blk?('擋下「'+blk+'」！'):(c>0?'抵銷 -'+c:'抵銷！'),t:0,x:L.inner.x+L.inner.w/2,y:L.inner.y+L.cell*1.4,small:true});
     if(pending===0&&!spec){ armed=false; kumaSay(OPP[LEVELS[lvl].opp].lines.off,'kuma_oops',true); } }
   else if(!sale&&LEVELS[lvl].atk&&chain>=2&&!TUTR.on&&oppG>0.02){ oppG=Math.max(0,oppG-0.12*(chain-1)); texts.push({s:'客人手忙腳亂！',t:0,x:L.inner.x+L.inner.w/2,y:L.inner.y+L.cell*1.4,small:true}); }
   if(sale&&chain>=2&&LEVELS[lvl].atk&&!TUTR.on){ const u0=ultG; ultG=Math.max(0,ultG-0.05); oppG=Math.max(0,oppG-0.04); saleHit=(saleHit||0)+(u0-ultG);
     if(chain===3) texts.push({s:'反擊！',t:0,x:L.inner.x+L.inner.w/2,y:L.inner.y+L.cell*1.4,small:true}); }
-  if(chain>=2){ texts.push({s:chain+'連鎖！',t:0,x:L.inner.x+L.inner.w/2,y:L.inner.y+L.inner.h*0.26,n:chain}); shake=Math.min(12,3+chain*2);
+  if(chain>=2){ if(!blockFx) texts.push({s:chain+'連鎖！',t:0,x:L.inner.x+L.inner.w/2,y:L.inner.y+L.inner.h*0.26,n:chain}); shake=Math.min(12,3+chain*2);
     const CI=chain>=9?[5,'最喜歡特賣了！']:chain>=7?[4,'閃閃發亮！']:chain>=5?[3,'來了來了！']:chain===4?[2,'哈哈，好順！']:chain===3?[1,'好耶！']:[0,'不錯喔～'];
     cutin={img:'happy'+CI[0], t:0, n:chain, say:CI[1], small:chain<5}; if(chain<5) mimiShout(chain>=4?'big':'atk'); // small chains: 蜜蜜 just shouts in her own slot, so the rival's reaction stays visible
     if(!sale||chain>=5){ const O=OPP[LEVELS[lvl].opp]; const ln=chain>=5?O.lines.hurt:(O.lines.hit||(chain>=3?O.lines.hurt:null)); if(ln) kumaSay(ln,'kuma_oops',chain>=3); else kuma={img:'kuma_oops',t:0}; } }
@@ -620,16 +660,17 @@ function dropCrates(){ mimiHit={t:0}; mimiShout('hurt');
   gravity(); shake=6; sfx.land(); kuma={img:'kuma_bell',t:0};
   state='resolve'; phase='fall'; chain=0;
 }
-let oppHitS={t:9,lv:0}, ko=null, poseS={e:'n',t:9};
+let rageLook=false, blockFx=null, mimiOops={t:9}, mimiCheer={t:9}; let oppHitS={t:9,lv:0}, ko=null, poseS={e:'n',t:9};
 // 蜜蜜 battle standees (s_mimi_*) + hand-lettered shouts (sh_mimi_*)
 const MIMI={face:'mimi',name:'蜜蜜',col:'#b8321e'};
 // battle side panel: same face size for 蜜蜜 and the rival (蜜蜜's art has a bigger head for the same eye-to-chin, so she is scaled down a little; the rival uses 蜜蜜's slot height instead of its shorter one)
 const MIMI_FS=0.88, OPP_FS=1; let mimiHit={t:9}, mimiPose={e:'n',t:9}, mimiSay=null;
 function mimiShout(k){ if(IMG['sh_mimi_'+k]) mimiSay={k,t:0}; }
 function faceKeyM(){ if(state==='lose') return 'l'; if(state==='win'||ko) return 'w';
-  if(mimiHit.t<1.3) return 'h'; if(cutin&&cutin.n>=4) return 'b'; if(cutin) return 'c';
+  if(mimiHit.t<1.3) return 'h'; if(mimiOops.t<1.6) return 'o'; if(mimiCheer.t<1.4) return 'c'; if(cutin&&cutin.n>=4) return 'b'; if(cutin) return 'c';
   if(sale) return sale.time>LEVELS[lvl].saleT-1.5?'b':'c';
-  if((state==='play'&&grid&&grid[3].some(c=>c))||(VIEW.on&&T<(VIEW.dg||0))) return 'd'; return 'n'; }
+  if((state==='play'&&grid&&grid[3].some(c=>c))||(VIEW.on&&T<(VIEW.dg||0))) return 'd'; return speedT>0?'d':'n'; }
+function mimiDanger(){ return !!((state==='play'&&!sale&&grid&&grid[3].some(c=>c))||(VIEW.on&&T<(VIEW.dg||0))); }
 function oppHit(lv){ const L3=lv>=5?3:lv>=3?2:1; if(oppHitS.t<0.5&&oppHitS.lv>L3) return; oppHitS={t:0,lv:L3}; if(L3===3) shake=Math.max(shake,10); sfx.land&&sfx.land(); }
 function oppXform(S){ // returns [dx,dy,rot] for the opponent standee (hit reactions / KO)
   const cx=S.x+S.w/2, by=S.y+S.h; let dx=0, dy=0, r=0;
@@ -639,11 +680,26 @@ function oppXform(S){ // returns [dx,dy,rot] for the opponent standee (hit react
   const t=oppHitS.t, lv=oppHitS.lv;
   if(lv===1&&t<0.45){ dx=Math.sin(t*45)*S.w*0.03*Math.exp(-t*7); }
   else if(lv===2&&t<0.9){ r=-0.28*Math.exp(-t*4)*Math.cos(t*14); dx=S.w*0.05*Math.exp(-t*5); }
-  else if(lv===3&&t<1.4){ const k=Math.min(1,t/0.6); r=-Math.PI*2*(1-Math.pow(1-k,3)); dy=-S.h*0.25*Math.sin(Math.min(1,t/0.7)*Math.PI); }
+  else if(lv===3&&t<1.6){ const q=Math.exp(-t*2.6); r=0.26*q*Math.cos(t*11); dx=S.w*0.16*Math.sin(Math.min(1,t/0.5)*Math.PI)*q+Math.sin(t*50)*S.w*0.04*Math.exp(-t*6); dy=-S.h*0.12*Math.abs(Math.sin(t*7))*q; } // 往後彈、搖晃（以前轉一整圈會看到裁平的底）
   return [cx,by,dx,dy,r]; }
-function finishKO(){ if(!ko) return; const o=ko.res; ko=null; if(VIEW.on&&!o){ state='play'; return; } overlay=o; state='win'; cutin={img:'happy5',t:0,n:1,say:'滿出來啦！'}; }
+function finishKO(){ if(!ko) return; const o=ko.res; ko=null; if(VIEW.on&&!o){ state='play'; return; } overlay=o; state='win'; cutin=null; }
+function drawBlockFx(){ if(!blockFx) return; const t=blockFx.t, O=OPP[LEVELS[lvl].opp], a=Math.min(1,t*10)*Math.min(1,(1.25-t)*6), k=Math.min(1,t/0.16), e=backOut(k), cy=H*0.5, bh=H*0.44;
+  ctx.save(); ctx.globalAlpha*=a; ctx.fillStyle='rgba(24,10,4,0.72)'; ctx.fillRect(0,0,W,H); ctx.beginPath(); ctx.rect(0,cy-bh/2,W,bh); ctx.save(); ctx.clip(); coverPic(IMG.ubg_mimi,1,0.55); ctx.fillStyle='rgba(90,30,6,0.35)'; ctx.fillRect(0,cy-bh/2,W,bh); sunRays(W*0.3,cy,W*1.1,0.75);
+  const back=1-Math.pow(1-Math.min(1,Math.max(0,t-0.12)/0.5),3); // 對手被彈開
+  if(O.face){ const im=IMG['s_'+O.face+'_x']; if(imgOk(im)){ ctx.save(); ctx.translate(W*(0.72+0.07*back),cy+bh*0.62); ctx.rotate(0.2*back+Math.sin(t*40)*0.03*(1-back)); stand('s_'+O.face+'_x',0,0,W*0.62,bh*1.12); ctx.restore(); } }
+  ctx.save(); ctx.translate(W*(0.25-(1-k)*0.5),cy+bh*0.66); stand('s_mimi_b',0,0,W*0.58,bh*1.2); ctx.restore();
+  for(let i=0;i<4;i++){ const q=Math.max(0,Math.min(1,(t-0.08-i*0.06)/0.5)); if(q>0&&q<1) pic(i%2?'crate_hard':'crate',W*(0.4+0.55*q),cy-bh*(0.05+0.1*i)-Math.sin(q*Math.PI)*bh*0.18,W*0.15,W*0.15,q*7+i); }
+  ctx.restore(); ctx.fillStyle='#ffe36b'; ctx.fillRect(0,cy-bh/2-3,W,5); ctx.fillRect(0,cy+bh/2-2,W,5);
+  { const sc=k<1?2.2-1.2*e:1; ctx.save(); ctx.translate(W/2,cy-bh/2-H*0.005); ctx.rotate(-0.04); ctx.scale(sc,sc); if(!pic('fx_g1',0,0,W*0.94,H*0.16)) text('擋下絕招！',0,0,W*0.13,'#ffe36b','center','#7a2c12',900); ctx.restore(); }
+  if(t>0.3&&O.face){ const p=backOut(Math.min(1,(t-0.3)/0.16)); ctx.save(); ctx.translate(W*0.72,cy+bh/2+H*0.02); ctx.scale(p,p); pic('sh_'+O.face+'_off',0,0,W*0.52,H*0.1); ctx.restore(); }
+  ctx.restore(); }
 function drawKO(){ if(!ko) return; const t=ko.t, k=Math.min(1,t/0.35), sc=k<1?3-2*backOut(k):1, fs=Math.min(W*0.2,96);
-  ctx.save(); ctx.fillStyle=`rgba(20,8,6,${0.35*Math.min(1,t*3)})`; ctx.fillRect(0,0,W,H);
+  const KO_O=OPP[LEVELS[lvl].opp], KB=KO_O.face&&imgOk(IMG['s_'+KO_O.face+'_k']);
+  ctx.save(); ctx.fillStyle=`rgba(20,8,6,${(KB?0.62:0.35)*Math.min(1,t*3)})`; ctx.fillRect(0,0,W,H); ctx.restore();
+  if(KB){ if(KO_O.oni) coverPic(IMG.ubg_kuma2,Math.min(0.9,t*4)); const cy=H*0.62, q=Math.max(0,t-0.3), kk=Math.min(1,q/0.22), bw=Math.min(W*0.86,400), bh=Math.min(H*0.42,bw*1.05), by=Math.min(H*0.86,cy+bh*0.5);
+    if(t>0.3){ sunRays(W/2,cy,H*0.6,0.35*kk); const dy=-(1-kk*kk)*H*0.4-(q>0.22?Math.abs(Math.sin((q-0.22)*10))*bh*0.07*Math.exp(-(q-0.22)*4.5):0); ctx.save(); ctx.fillStyle=`rgba(0,0,0,${0.35*kk})`; ctx.beginPath(); ctx.ellipse(W/2,by-6,bw*0.42,12,0,0,7); ctx.fill(); ctx.restore(); stand('s_'+KO_O.face+'_k',W/2,by+dy,bw,bh);
+      const si=IMG['sh_'+KO_O.face+'_ko']; if(imgOk(si)&&q>0.25){ const p=q<0.42?backOut((q-0.25)/0.17):1; ctx.save(); ctx.translate(W*0.5,Math.min(H-40,by+H*0.045)); ctx.rotate(-0.05); ctx.scale(p,p); pic('sh_'+KO_O.face+'_ko',0,0,W*0.66,H*0.1); ctx.restore(); } } }
+  ctx.save();
   ctx.translate(W/2,H*0.31); ctx.rotate(-0.09); ctx.scale(sc,sc); ctx.globalAlpha=Math.min(1,t*4);
   { const im=IMG.ko_stamp, w=Math.min(W*0.9,fs*4.3), h=w*im.height/im.width; ctx.drawImage(im,-w/2,-h/2,w,h); } ctx.restore();
   if(t>0.35&&t<0.45&&!ko.boom){ ko.boom=1; shake=14; for(let i=0;i<24;i++){ const a=Math.random()*Math.PI*2, sp=200+Math.random()*300; parts.push({x:W/2,y:H*0.31,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-100,g:500,r:L.cell*0.12,col:['#ffd23f','#ff6b6b','#ffffff','#7bd389'][i%4],t:0,life:1,star:i%3===0}); } }
@@ -692,7 +748,7 @@ function fireIncoming(){
   state='play'; spawn();
 }
 function applyMove(k){
-  const cx=L.inner.x+L.inner.w/2, cy=L.inner.y+L.cell*3; sfx.attack&&sfx.attack(); kuma={img:'kuma_bell',t:0};
+  const cx=L.inner.x+L.inner.w/2, cy=L.inner.y+L.cell*3; sfx.attack&&sfx.attack(); kuma={img:'kuma_bell',t:0}; if(k==='steal'||k==='push'){ mimiHit={t:0}; mimiShout('hurt'); } else if(k!=='speed') mimiOops={t:0};
   if(k==='steal'){ const amt=Math.min(fill,goal()*0.05); fill-=amt; prevFill=Math.min(prevFill,fill+amt);
     for(let i=0;i<3&&pile.length;i++){ const p=pile.pop(); flyers.push({rev:true,t:-i*0.1,d:0.75,type:p.t}); }
     texts.push({s:'籃子被偷了！',t:0,x:cx,y:cy,small:true}); basketBounce=1; }
@@ -747,13 +803,14 @@ function assistStep(dt){ const a=active; if(!a||!assist.on||state!=='play'||TUTR
   assist.t+=dt; if(assist.t<0.1) return; assist.t=0; const P=a.plan; a.tries++;
   if(a.tries>14){ soft=true; return; }
   if(a.rot!==P.rot) rotate(1); else if(a.x!==P.x) move(Math.sign(P.x-a.x)); else soft=true; }
-function takeOver(){ if(assist.on&&state==='play'){ assist.on=false; soft=false; texts.push({s:'交給我吧！',t:0,x:L.inner.x+L.inner.w/2,y:L.inner.y+L.cell*3,small:true}); } }
+function kumaCome(){ say={s:'阿伯也來囉！',t:0,shout:true,k:'rage'}; sayCD=2.2; kuma={img:'owner',t:0}; poseS={e:'a',t:0}; shake=5; sfx.sale&&sfx.sale(); }
+function takeOver(){ if(assist.on&&state==='play'){ assist.on=false; soft=false; mimiCheer={t:0}; say=null; mimiShout('atk'); } }
 function drawAssist(){ if(!assist.avail||state!=='play'||overlay||paused||TUTR.card) return;
   const fs=Math.max(12,Math.min(15,W*0.036)), msg=assist.on?'熊さん幫忙中・摸盤面就能接手':'請熊さん幫忙';
   ctx.font=`900 ${fs}px ${FONT}`; const w=ctx.measureText(msg).width+fs*1.6, h=fs*2, x=L.bx+L.inner.w/2-w/2, y=L.by+L.cell*0.25;
-  rrect(x,y,w,h,h/2); ctx.fillStyle=assist.on?'rgba(46,94,58,0.92)':'rgba(62,36,20,0.9)'; ctx.fill(); ctx.lineWidth=1.5; ctx.strokeStyle='#ffe9b0'; ctx.stroke();
-  text(msg,x+w/2,y+h/2,fs,'#fff8e6','center',null,900);
-  if(!assist.on) UI.push({x:x-6,y:y-6,w:w+12,h:h+12,act:()=>{ assist.on=true; if(active) active.plan=null; kumaSay('好啦好啦，交給我！','owner',true); }}); }
+  const abi=assist.on?IMG.ui_btn_g:IMG.ui_btn_c; if(imgOk(abi)){ woodShadow(x,y,w,h,6); slice9(abi,x,y,w,h,90,80,Math.min(0.5,h*0.45/80)); } else { rrect(x,y,w,h,h/2); ctx.fillStyle=assist.on?'rgba(46,94,58,0.92)':'rgba(62,36,20,0.9)'; ctx.fill(); ctx.lineWidth=1.5; ctx.strokeStyle='#ffe9b0'; ctx.stroke(); }
+  text(msg,x+w/2,y+h*0.47,fs,assist.on||!imgOk(IMG.ui_btn_c)?'#fff8e6':'#3b2418','center',null,900);
+  if(!assist.on) UI.push({x:x-6,y:y-6,w:w+12,h:h+12,act:()=>{ assist.on=true; if(active) active.plan=null; kumaCome(); }}); }
 function snapshot(){ return grid.map(row=>row.map(c=>c?c.t:null)); }
 // 大特賣 = 蜜蜜的絕招：先跳她的絕招演出（暫代：立繪＋程式動作；之後換 Flow 動畫），再開特賣
 const MIMI_ULT={name:'蜜蜜',col:'#c8321e',img:'mimi1',face:'mimi',ultAnim:'ult_mimi',ultBg:'ubg_mimi'};
@@ -1093,9 +1150,9 @@ function standee(im,S,name,opt={}){
 }
 function faceKeyOpp(){ // n 平常 / h 得意 / a 認真 / s 認輸 / o 被打、被擋
   if(ko){ const O=OPP[LEVELS[lvl].opp]; return O.face&&IMG['s_'+O.face+'_k']?'k':'x'; } if(state==='win') return 's'; if(state==='lose') return 'w'; // KO 倒地用專用倒地圖
-  if(oppHitS.lv===3&&oppHitS.t<2.0) return 'x'; // knocked silly by a big chain
-  if(kuma.t<2.2&&kuma.img==='kuma_oops') return 'o'; if(kuma.t<2.2&&kuma.img==='kuma_bell') return rage?'a':'h';
-  if(oppHitS.t<0.9) return 'o'; return rage?'a':'n'; }
+  if(assist.on&&LEVELS[lvl].opp==='kuma'&&say&&say.k==='rage') return 'a'; if(oppHitS.lv===3&&oppHitS.t<2.0) return 'x'; // knocked silly by a big chain
+  if(kuma.t<2.2&&kuma.img==='kuma_oops') return 'o'; if(kuma.t<2.2&&kuma.img==='kuma_bell') return rage||rageLook?'a':'h';
+  if(oppHitS.t<0.9) return 'o'; if(LEVELS[lvl].opp==='kuma'&&assist.on) return 'h'; if(sale&&LEVELS[lvl].opp!=='kuma') return 'o'; return rage||rageLook?'a':'n'; }
 function cardStandee(O,e,S,opt={}){ e={x:'o',w:'h'}[e]&&!IMG['p_'+O.face+'_'+e]?{x:'o',w:'h'}[e]:e; const im=IMG['p_'+O.face+'_'+e]||IMG['p_'+O.face+'_n'], ar=im.width/im.height;
   const mw=opt.big?1.2:0.94; let w=S.w*mw, h=w/ar; if(h>S.h*0.9){ h=S.h*0.9; w=h*ar; }
   const cx=opt.big?Math.min(S.x+S.w/2,W-3-w/2):S.x+S.w/2, by=S.y+S.h-(opt.noName?0:8)+(opt.dy||0), x=cx-w/2, y=by-h, r=Math.max(6,w*0.08);
@@ -1185,13 +1242,13 @@ function drawSide(){
       text('？',N.x+N.w/2,N.y+N.h*0.45,N.w*0.6,'#fff','center','#2a1a5a',900); text(coverN,N.x+N.w/2,N.y+N.h*0.8,N.w*0.28,'#ffe36b','center','#2a1a5a',900); ctx.restore(); } }
   // opponent slot: 熊さん in 甘口, rival customers later (silhouettes until their art arrives)
   const hideChars=overlay&&(overlay.kind==='result'||(overlay.kind==='dialog'&&overlay.lines&&overlay.lines[overlay.idx]&&overlay.lines[overlay.idx][0]!=='mimi'));
-  if(!hideChars) { const jump=kuma.t<0.3?-Math.sin(kuma.t/0.3*Math.PI)*L.kuma.h*0.05:0; const [pcx,pby,odx,ody,orot]=oppXform(L.kuma);
+  if(!hideChars&&!(ko&&OPP[LEVELS[lvl].opp].face&&imgOk(IMG['s_'+OPP[LEVELS[lvl].opp].face+'_k']))) { const jump=kuma.t<0.3?-Math.sin(kuma.t/0.3*Math.PI)*L.kuma.h*0.05:0; const [pcx,pby,odx,ody,orot]=oppXform(L.kuma);
     ctx.save(); ctx.beginPath(); ctx.rect(0,0,W,L.ctlY-2); ctx.clip(); ctx.translate(pcx+odx,pby+ody); ctx.rotate(orot); ctx.translate(-pcx,-pby); // big poses may spill over the board, never over the controls
     if(oppHitS.lv>=2&&oppHitS.t<1.2&&!ko){ for(let i=0;i<3;i++){ const a=oppHitS.t*3+i*2.1; ctx.fillStyle='rgba(140,200,255,0.9)'; ctx.beginPath(); ctx.ellipse(pcx+Math.cos(a)*L.kuma.w*0.32,pby-L.kuma.h*0.82+i*6+oppHitS.t*20,3,5,0,0,7); ctx.fill(); } }
     L.kumaHead=oppStandee(L.kuma,{ecH:L.face.h*OPP_FS,dy:jump, glow:sale?'rgba(255,90,60,0.45)':(armed?`rgba(255,60,40,${0.3+0.2*Math.sin(T*12)})`:null)}); ctx.restore(); }
   if(!hideChars) drawOppGauge();
   // 蜜蜜 reacts (danger / chain / sale)
-  if(!hideChars&&IMG.s_mimi_n&&!(cutin&&!cutin.small)){ const e=faceKeyM(), danger=e==='d'; if(e!==mimiPose.e) mimiPose={e,t:0};
+  if(!hideChars&&IMG.s_mimi_n&&!(cutin&&!cutin.small)){ const e=faceKeyM(), danger=e==='d'&&mimiDanger(); if(e!==mimiPose.e) mimiPose={e,t:0};
     const S=L.face, sh=mimiHit.t<0.4?Math.sin(mimiHit.t*50)*S.w*0.03*(1-mimiHit.t/0.4):0;
     ctx.save(); ctx.beginPath(); ctx.rect(S.x-S.w*0.6,0,W,S.y+S.h); ctx.clip(); ctx.translate(sh,danger?Math.sin(T*16)*1.5:0);
     L.mimiHead=oppFigure(MIMI,e,S,{big:true,pop:mimiPose.t,noName:true,faceScale:MIMI_FS,glow:danger?`rgba(255,40,30,${0.35+0.2*Math.sin(T*10)})`:null}); ctx.restore();
@@ -1756,22 +1813,24 @@ function drawMenu(){
 }
 function drawDialog(o){
   const ln=o.lines[o.idx], O=OPP[LEVELS[lvl].opp]; let who=ln[0]; const msg=ln[1]; if(who==='opp'&&O.img) who='kuma';
-  ctx.fillStyle='rgba(30,18,12,0.28)'; ctx.fillRect(0,0,W,H);
-  const lt=o.lt, rise=1-Math.pow(1-Math.min(1,lt*3),3);
-  const bw=W*0.9, bh=Math.min(bw*0.4,H*0.21), bx=(W-bw)/2; let by;
-  if(who==='opp'){ const sh=Math.min(H*0.34,W*0.7), sw=sh*0.8, oy=H-sh*rise; if(O.face){ const r=oppFigure(O,ln[2]||'n',{x:W/2-sw/2,y:oy,w:sw,h:sh},{noName:true}); by=Math.max(H*0.12,r.top-bh-H*0.02); } else { silStandee({x:W/2-sw/2,y:oy,w:sw,h:sh},O,{}); by=Math.max(H*0.12,oy-bh-H*0.02); } }
-  else if(who==='kuma'&&!(ln[0]==='opp'&&O.img)&&IMG.s_kuma_n){ const sh=Math.min(H*0.34,W*0.7), sw=sh*0.8, oy=H-sh*rise; const r=oppFigure(OPP.kuma,ln[2]||'n',{x:W/2-sw/2,y:oy,w:sw,h:sh},{noName:true}); by=Math.max(H*0.12,r.top-bh-H*0.02); }
-  else if(who==='kuma'){ const ow=Math.min(W*0.62,H*0.34*M.owner[0]), oh=ow/M.owner[0]; const oy=H-oh*rise*0.98; ctx.drawImage(ln[0]==='opp'&&O.img?IMG[O.img]:IMG.owner,W*0.5-ow*0.5,oy,ow,oh); by=Math.max(H*0.12,oy-bh-H*0.02); }
-  else { const sh=Math.min(H*0.34,W*0.7), sw=sh*0.8, r=oppFigure(MIMI,ln[2]||'n',{x:W/2-sw/2,y:H-sh*rise,w:sw,h:sh},{noName:true}); by=Math.max(H*0.12,r.top-r.h*(ln[2]==='c'?0.42:0.24)-bh-H*0.02); }
+  const HB=homeBg(LEVELS[lvl]); if(HB) coverPic(HB); ctx.fillStyle=HB?'rgba(30,18,12,0.18)':'rgba(30,18,12,0.28)'; ctx.fillRect(0,0,W,H);
+  const lt=o.lt, rise=1-Math.pow(1-Math.min(1,lt*3),3), enter=o.idx===0?rise:1;
+  const bw=W*0.9, bh=Math.min(bw*0.4,H*0.21), bx=(W-bw)/2; let by, tailX=W/2;
+  { const sh=Math.min(H*0.4,W*0.86), RV=who==='kuma'||LEVELS[lvl].opp==='kuma'?OPP.kuma:O, mine=who!=='kuma'&&who!=='opp', G=ctx.createLinearGradient(0,H-sh*0.7,0,H);
+    const fig=(FO,e,cx,k,en)=>{ const h=sh*k, w=h*0.8; return oppFigure(FO,e,{x:cx-w*0.48,y:H-h*en,w,h},{noName:true}); };
+    // 聽的人站後面、壓暗一點；說話的人在前面
+    if(mine) fig(RV,RV.oni?'n':'n',W*0.8,0.8,1); else fig(MIMI,O.oni?'o':'n',W*0.17,0.74,1);
+    G.addColorStop(0,'rgba(24,12,6,0)'); G.addColorStop(0.35,'rgba(24,12,6,0.42)'); G.addColorStop(1,'rgba(24,12,6,0.6)'); ctx.fillStyle=G; ctx.fillRect(0,H-sh*0.95,W,sh*0.95);
+    const r=mine?fig(MIMI,ln[2]||'n',W*0.36,1,rise):fig(who==='kuma'?OPP.kuma:O,ln[2]||(who==='opp'?oppLook(LEVELS[lvl]):'n'),W*0.63,1,o.idx===0?rise:1); tailX=r.cx; by=Math.max(H*0.1,Math.min(r.top-(mine&&ln[2]==='c'?r.h*0.3:r.h*0.14)-bh-H*0.02,H-sh*1.0-bh)); }
   nine(IMG.dialog,bx,by,bw,bh,0.12);
-  { const tx=W/2-bw*0.02, ty=by+bh-3; ctx.beginPath(); ctx.moveTo(tx-13,ty); ctx.lineTo(tx+4,ty+17); ctx.lineTo(tx+13,ty); ctx.closePath(); ctx.fillStyle='#f5e9d0'; ctx.fill(); ctx.beginPath(); ctx.moveTo(tx-13,ty+1); ctx.lineTo(tx+4,ty+17); ctx.lineTo(tx+13,ty+1); ctx.lineWidth=2.5; ctx.lineJoin='round'; ctx.strokeStyle='#4a2c1a'; ctx.stroke(); }
+  { const tx=Math.max(bx+40,Math.min(bx+bw-40,tailX)), ty=by+bh-3; ctx.beginPath(); ctx.moveTo(tx-13,ty); ctx.lineTo(tx+4,ty+17); ctx.lineTo(tx+13,ty); ctx.closePath(); ctx.fillStyle='#f5e9d0'; ctx.fill(); ctx.beginPath(); ctx.moveTo(tx-13,ty+1); ctx.lineTo(tx+4,ty+17); ctx.lineTo(tx+13,ty+1); ctx.lineWidth=2.5; ctx.lineJoin='round'; ctx.strokeStyle='#4a2c1a'; ctx.stroke(); }
   const fs=Math.max(13,Math.min(bh*0.13,W*0.042));
   { const nm=who==='opp'?O.name:who==='kuma'?(ln[0]==='opp'?O.name:'熊さん（八百熊）'):'蜜蜜', nc=who==='opp'?(O.shoutCol||O.col):who==='kuma'?'#2e5e3a':'#b8321e'; ctx.font=`900 ${fs*0.9}px ${FONT}`; const nw=ctx.measureText(nm).width+fs*1.6, nh=fs*1.75, nx=bx+bw*0.05, ny=by-nh*0.5; rrect(nx,ny,nw,nh,nh*0.28); ctx.fillStyle=nc; ctx.fill(); ctx.lineWidth=2; ctx.strokeStyle='#fff4e6'; ctx.stroke(); text(nm,nx+nw/2,ny+nh*0.53,fs*0.9,'#fff','center',null,900); }
   const shown=msg.slice(0,Math.floor(lt*30)); o.full=shown.length>=msg.length;
   let left=shown.replace(/\n/g,'').length; wrapNice(msg,bw*0.86,fs*1.06).slice(0,3).forEach((l0,i)=>{ const l=l0.slice(0,Math.max(0,left)); left-=l0.length; if(l) text(l,bx+bw*0.07,by+bh*0.3+i*fs*1.5,fs*1.06,'#3b2418','left',null,900); });
   if(o.full) text('▼',bx+bw*0.92,by+bh*0.84+Math.sin(T*6)*3,fs*0.8,'#b0381a','center',null,900);
   const dots=o.lines.length>1?(o.idx+1)+' / '+o.lines.length:''; if(dots) text(dots,bx+bw*0.07,by+bh*0.86,fs*0.7,'rgba(59,36,24,0.5)','left',null,700);
-  if(o.skip){ const sw=Math.max(80,W*0.22), sh=34, sx=W-sw-12, sy=H-sh-Math.max(14,H*0.022)-SAB;
+  if(o.skip){ const sw=Math.max(80,W*0.22), sh=34, sx=12, sy=SAT+12;
     rrect(sx,sy,sw,sh,15); ctx.fillStyle='rgba(62,36,20,0.8)'; ctx.fill(); ctx.lineWidth=1.2; ctx.strokeStyle='rgba(255,238,205,0.7)'; ctx.stroke();
     text('略過 ≫',sx+sw/2,sy+sh/2,14,'#fff4dc','center',null,900); UI.push({x:sx-6,y:sy-6,w:sw+12,h:sh+12,act:()=>beginPlay()}); }
 }
@@ -1781,15 +1840,21 @@ function dialogTap(){ const o=overlay; if(!o||o.kind!=='dialog') return; if(o.lt
 function sunRays(cx,cy,r,a){ const g=ctx.createRadialGradient(cx,cy,0,cx,cy,r); g.addColorStop(0,`rgba(255,150,40,${a})`); g.addColorStop(0.55,`rgba(230,105,25,${a*0.55})`); g.addColorStop(1,'rgba(200,80,20,0)'); ctx.save(); ctx.globalCompositeOperation='lighter'; ctx.fillStyle=g; ctx.beginPath(); const n=14, w=Math.PI/n;
   for(let i=0;i<n;i++){ const t=T*0.12+i*2*w; ctx.moveTo(cx,cy); ctx.lineTo(cx+Math.cos(t-w*0.45)*r,cy+Math.sin(t-w*0.45)*r); ctx.lineTo(cx+Math.cos(t+w*0.45)*r,cy+Math.sin(t+w*0.45)*r); ctx.closePath(); } ctx.fill(); ctx.restore(); }
 function lootPic(i,cx,cy,s){ const im=IMG['loot_'+i]; if(!imgOk(im)) return false; const k=s/Math.max(im.naturalWidth,im.naturalHeight), w=im.naturalWidth*k, h=im.naturalHeight*k; ctx.drawImage(im,cx-w/2,cy-h/2,w,h); return true; }
+// 整張圖等比例放進框裡（道具不會被切掉）；cx＝中心、by＝腳底
+function pic(k,cx,cy,w,h,rot){ const im=IMG[k]; if(!imgOk(im)) return false; const q=Math.min(w/im.naturalWidth,h/im.naturalHeight), iw=im.naturalWidth*q, ih=im.naturalHeight*q; ctx.save(); ctx.translate(cx,cy); if(rot) ctx.rotate(rot); ctx.drawImage(im,-iw/2,-ih/2,iw,ih); ctx.restore(); return {w:iw,h:ih}; }
+function stand(k,cx,by,w,h){ const im=IMG[k]; if(!imgOk(im)) return null; const q=Math.min(w/im.naturalWidth,h/im.naturalHeight), iw=im.naturalWidth*q, ih=im.naturalHeight*q; ctx.drawImage(im,cx-iw/2,by-ih,iw,ih); return {x:cx-iw/2,y:by-ih,w:iw,h:ih,cx,top:by-ih}; }
+function coverPic(im,a=1,fy=0.4){ if(!imgOk(im)||a<=0) return false; const k=Math.max(W/im.naturalWidth,H/im.naturalHeight)*1.02, w=im.naturalWidth*k, h=im.naturalHeight*k; ctx.save(); ctx.globalAlpha*=Math.min(1,a); ctx.drawImage(im,(W-w)/2,(H-h)*fy,w,h); ctx.restore(); return true; }
+const oppLook=(lv)=>lv.again?'a':({akari:'h',akane:'h'}[lv.opp]||'n'); // 初次見面／再戰的表情
+function homeBg(lv){ const O=OPP[lv.opp]; return lv.opp==='kuma'?null:(O.ultBg&&imgOk(IMG[O.ultBg]))?IMG[O.ultBg]:IMG.ubg_mimi; } // 對手的主場
 function drawResult(o){
   // 清爽版：結果 → 戰利品 → 集點 → 下一步 → 對手的話
   const a=Math.min(1,o.t*4), LOOT=imgOk(IMG['loot_'+lvl]); ctx.fillStyle=o.win?`rgba(70,32,12,${0.78*a})`:`rgba(22,13,9,${0.82*a})`; ctx.fillRect(0,0,W,H); { const g=ctx.createLinearGradient(0,0,0,H*0.3); g.addColorStop(0,`rgba(22,13,9,${0.75*a})`); g.addColorStop(1,'rgba(22,13,9,0)'); ctx.fillStyle=g; ctx.fillRect(0,0,W,H*0.3); } ctx.globalAlpha=a;
-  const lv=LEVELS[lvl], tf=Math.min(W*0.1,46), sc=o.t<0.3?backOut(o.t/0.3):1, rs=Math.max(13,Math.min(W*0.042,18));
+  const lv=LEVELS[lvl], tf=Math.min(W*0.1,46), sc=o.t<0.3?backOut(o.t/0.3):1, SHORT=H<620, rs=SHORT?Math.max(12,Math.min(W*0.036,H*0.0245)):Math.max(13,Math.min(W*0.042,18));
   ctx.save(); ctx.translate(W/2,H*0.085+SAT*0.5); ctx.scale(sc,sc); if(!lettering(o.win?'t_win':o.why==='time'?'t_time':'t_lose',0,-tf*0.05,Math.min(W*0.86,420),Math.min(tf*2.5,H*0.17+SAT-10))) text(o.win?'籃子滿出來啦！':(o.why==='time'?'時間到…':'菜堆到頂了…'),0,0,tf,o.win?'#ffe36b':'#ffd9c9','center',o.win?'#7a2c12':'#6a2a1a',900); ctx.restore();
   // the prize is the headline
   if(!LOOT){ const y=H*0.085+SAT*0.5+tf*1.42, fs=Math.max(15,Math.min(W*0.05,22)); text(o.win?('搶到了！'+lv.item):('被搶走了… '+lv.item),W/2,y,fs,o.win?'#fff4dc':'rgba(255,238,205,0.7)','center','rgba(0,0,0,0.6)',900); }
   // one compact card: stage name, one line of stats, stamps
-  const pw=Math.min(W*0.84,rs*30), px=(W-pw)/2, py=H*0.085+SAT*0.5+tf*(LOOT?1.6:2.1), ph=rs*(LOOT?11.8:9.2); if(LOOT&&o.win) sunRays(px+pw*0.25,py+rs*4,H*0.75,0.5*a); const PAPER=panel(px,py,pw,ph), INK=PAPER?'#3b2418':'#fff4dc'; if(!PAPER) glass(px,py,pw,ph,12);
+  const pw=Math.min(W*0.84,rs*30), px=(W-pw)/2, py=H*0.085+SAT*0.5+tf*(LOOT?(SHORT?1.25:1.6):2.1), ph=rs*(LOOT?(SHORT?13:11.8):9.2); if(LOOT&&o.win) sunRays(px+pw*0.25,py+rs*4,H*0.75,0.5*a); const PAPER=panel(px,py,pw,ph), INK=PAPER?'#3b2418':'#fff4dc'; if(!PAPER) glass(px,py,pw,ph,12);
   let y=py+rs*1.4;
   if(LOOT){ const cx=px+pw*0.24, cy=py+rs*3.65, q=o.win?(o.t<0.2?0:o.t<0.6?backOut((o.t-0.2)/0.4):1):1; if(o.win) { const g=ctx.createRadialGradient(cx,cy,0,cx,cy,rs*5.5); g.addColorStop(0,'rgba(255,240,170,0.95)'); g.addColorStop(1,'rgba(255,220,120,0)'); ctx.fillStyle=g; ctx.fillRect(cx-rs*5.5,py+3,rs*11,rs*7.6); }
     ctx.save(); ctx.globalAlpha*=o.win?1:0.4; ctx.translate(cx,cy-(o.win?rs*0.35:0)); ctx.scale(q,q); ctx.rotate(o.win?Math.sin(o.t*2.2)*0.035:0); lootPic(lvl,0,0,rs*(o.win?8.2:6.6)); ctx.restore();
@@ -1800,8 +1865,8 @@ function drawResult(o){
   y+=rs*1.9; { const parts=[[fmtT(o.time),o.rec.time],[o.chain+' 連鎖',o.rec.chain]]; ctx.font=`900 ${rs}px ${FONT}`;
     const segs=parts.map(([s,nw])=>({s,nw,w:ctx.measureText(s).width+(nw?rs*2.6:0)})), gap=rs*1.6, tot=segs.reduce((t,g)=>t+g.w,0)+gap*(segs.length-1); let x=W/2-tot/2;
     segs.forEach(g=>{ text(g.s,x,y,rs,INK,'left',null,900); if(g.nw) text('新紀錄',x+g.w-rs*2.4,y,rs*0.62,PAPER?'#c0301c':'#ffe36b','left',PAPER?null:'#7a2c12',900); x+=g.w+gap; }); } }
-  STINK=PAPER; stampRow(lvl,px+pw*0.06,py+ph-rs*3.1,pw*0.88,o.newSt); STINK=false;
-  let by=py+ph+H*0.05;
+  STINK=PAPER; stampRow(lvl,px+pw*0.06,py+ph-rs*(SHORT?3.9:3.1),pw*0.88,o.newSt); STINK=false;
+  let by=py+ph+H*(SHORT?0.018:0.05);
   const ann=o.oni?'……店裡的燈，好像怪怪的？':o.revealGeki?'還有更辣的？選單往下滑！':null;
   if(ann){ const q=Math.min(1,Math.max(0,(o.t-1.2)/0.3)); ctx.save(); ctx.globalAlpha*=q; text(ann,W/2,by,rs*1.05,'#ffe36b','center','#5a1a0a',900); ctx.restore(); by+=rs*2.2; }
   // one big button + two small text links
@@ -1812,19 +1877,21 @@ function drawResult(o){
   else if(nxt){ main=['挑戰 '+LEVELS[lvl+1].name+' ▶',()=>{ const n=lvl+1; if(SV.clear[n]) startLevel(n); else { sfx.rot(); gotoMenu(LEVELS[n].tier); overlay={kind:'stage',i:n,t:0}; } }]; links=[['再玩一次',retry],['回到選單',toMenu]]; }
   else if(!o.win){ main=['再試一次',retry]; links=help?[['請熊さん幫忙',()=>startLevel(0,false,{assist:true})],['回到選單',toMenu]]:o.slow?[['用原本速度',()=>startLevel(lvl)],['回到選單',toMenu]]:[['回到選單',toMenu]]; }
   else { main=['回到選單',toMenu]; links=[['再玩一次',retry]]; }
-  const late=[]; let h1=btnH(bw1); { const y1=by+h1/2; late.push(()=>uiBtn(main[0],W/2,y1,bw1,main[1],{pulse:!o.offer,dim:!!o.offer})); } by+=h1+rs*(o.offer?0.35:1.3);
-  if(o.offer){ { const y2=by+h1/2; late.push(()=>uiBtn('慢慢來模式',W/2,y2,bw1,()=>startLevel(lvl,false,{slow:true}),{pulse:true})); text('掉得慢、對手也慢，過關只給「通關」章',W/2,by+h1+rs*0.62,Math.max(12,rs*0.68),'#ffe9b0','center','rgba(40,20,10,0.9)',900); by+=Math.max(12,rs*0.68)*1.5; } by+=h1+rs*1.3; }
+  const late=[], pair=o.offer&&H<700, bw2=pair?W*0.45:bw1; let h1=btnH(bw2); { const y1=by+h1/2; late.push(()=>uiBtn(main[0],pair?W*0.265:W/2,y1,bw2,main[1],{pulse:!o.offer,dim:!!o.offer})); } if(!pair) by+=h1+rs*(o.offer?0.35:SHORT?1.0:1.3);
+  if(o.offer){ { const y2=by+h1/2; late.push(()=>uiBtn('慢慢來模式',pair?W*0.735:W/2,y2,bw2,()=>startLevel(lvl,false,{slow:true}),{pulse:true})); text('掉得慢、對手也慢，過關只給「通關」章',W/2,by+h1+rs*(pair?1.0:0.62),Math.max(12,rs*0.68),'#ffe9b0','center','rgba(40,20,10,0.9)',900); by+=Math.max(12,rs*0.68)*1.5; } by+=h1+rs*1.3; }
   if(links.length){ const fs=rs*0.95, sp=W*0.36, yl=by; late.push(()=>links.forEach(([lb,act],i)=>{ const cx=W/2+(i-(links.length-1)/2)*sp; text(lb,cx,yl,fs,'rgba(255,238,205,0.95)','center','rgba(22,13,9,0.85)',900);
     ctx.font=`900 ${fs}px ${FONT}`; const tw=ctx.measureText(lb).width; ctx.fillStyle='rgba(255,238,205,0.45)'; ctx.fillRect(cx-tw/2,yl+fs*0.7,tw,1.5); UI.push({x:cx-tw/2-14,y:yl-fs-10,w:tw+28,h:fs*2+20,act}); })); by+=rs*1.6; }
   // the rival's closing line
   const ok=o.win?'kuma_oops':'owner', ow=Math.min(W*0.36,H*0.22*M[ok][0]), oh=ow/M[ok][0], rise=1-Math.pow(1-Math.min(1,o.t*2.5),3), OO=o.offer?OPP.kuma:OPP[lv.opp];
   const PA=OO.oni&&o.win&&IMG.s_kuma_g&&lv.win.indexOf('（啪）')>=0, PT=2.6, ph2=PA&&o.t>=PT, wt=PA?lv.win.split('（啪）')[ph2?1:0]:o.offer?SLOW_LINE:null, QO=ph2?{win:true,t:o.t-PT+0.5}:o, NM=ph2?OPP.kuma:OO;
   if(PA&&ph2&&!o.paDone){ o.paDone=1; shake=10; sfx.land&&sfx.land(); }
-  let resFig=null; const QB=quoteBar(o,lv,wt), cw=Math.min(W*0.46,230), FB={x:W/2-cw/2,y:QB.bY-cw*1.18*rise+cw*0.12,w:cw,h:cw*1.18};
-  if(o.offer&&imgOk(IMG.s_kuma_t)){ const im=IMG.s_kuma_t, h=Math.min(H*0.5,(QB.bY-by-4)/0.7), w=h*im.naturalWidth/im.naturalHeight, y=QB.bY-h*0.7+(1-rise)*h; ctx.save(); ctx.beginPath(); ctx.rect(0,0,W,QB.bY+6); ctx.clip(); ctx.drawImage(im,W/2-w*0.5,y,w,h); ctx.restore(); resFig={cx:W/2,top:y,h}; }
-  else if(OO.face&&standImg(OO,'n')){ // battle standee: big and centred under the buttons — beaten (認輸) or gloating (得意)
-    const fh=Math.max(H*0.36,Math.min(H*0.5,H-by+H*0.08)), fw=fh*0.84, fy=H-fh*rise+H*0.03, bob=o.win?Math.sin(o.t*3)*2:0; resFig=ph2?oppFigure(OPP.kuma,'g',{x:W/2-fw*0.48,y:fy+bob,w:fw,h:fh},{noName:true,big:false,pop:o.t-PT}):oppFigure(OO,o.offer?'t':o.win?'s':'w',{x:W/2-fw*0.48,y:fy+bob,w:fw,h:fh},{noName:true,big:false}); }
-  else if(OO.face) resFig=oppFigure(OO,o.win?'s':'w',FB,{noName:true}); else { if(OO.img) ctx.drawImage(OO.oni&&!o.win?IMG[OO.img]:IMG[ok],W-ow*1.02,H-oh*rise,ow,oh); else silStandee({x:W-ow*1.02,y:H-oh*rise,w:ow,h:oh*0.95},OO,{}); resFig={cx:W-ow*0.5,top:H-oh*rise,h:oh*0.6}; }
+  const QB=quoteBar(o,lv,wt), top=by-rs*0.2, rh=QB.bY-top, FO=ph2||o.offer?OPP.kuma:OO, fk=o.offer?'t':ph2?'g':o.win?'s':'w', TINY=rh<W*0.52;
+  { const im=IMG['s_'+FO.face+'_'+fk], bob=o.win?Math.sin(o.t*3)*2:0, solo=TINY; ctx.save(); ctx.beginPath(); ctx.rect(0,0,W,QB.bY+4); ctx.clip();
+    if(imgOk(im)){ const hh=TINY?rh*(ph2?1.35:o.offer?1.5:o.win?1.55:1.25):rh/(o.offer?0.74:0.95), pt=ph2?o.t-PT:9, pp=pt<0.18?0.8+0.2*backOut(Math.max(0,pt)/0.18):1, r0=o.offer?0.72:o.win?0.7:0.66; ctx.save(); const cx=W*(o.offer?0.6:0.64), byy=top+hh+(1-rise)*hh*0.6+bob; ctx.translate(cx,byy); ctx.scale(pp,pp); ctx.translate(-cx,-byy); stand('s_'+FO.face+'_'+fk,cx,byy,W*r0,hh); ctx.restore(); }
+    else oppFigure(FO,fk,{x:W*0.64-rh*0.4,y:top+(1-rise)*rh,w:rh*0.8,h:rh*1.1},{noName:true});
+    // 蜜蜜：贏了比 YA、輸了坐在地上；鬼辛的對手還沒變回熊さん之前先擔心地看著
+    const mk=!o.win?'l':(PA&&!ph2)?'o':'w', q=Math.max(0,Math.min(1,(o.t-0.25)/0.35)), e=1-Math.pow(1-q,3), mh=TINY?rh*(o.win?1.6:0.98):o.win?(mk==='o'?rh*1.12:rh*0.98):rh*0.62, hop=o.win&&mk==='w'?Math.abs(Math.sin(o.t*3.2))*rh*0.03:0;
+    if(!(solo&&o.offer)) stand('s_mimi_'+mk,W*(o.win?0.2:0.21)-(1-e)*W*0.5,QB.bY+(TINY&&o.win?rh*0.6:mk==='o'?rh*0.14:2)-hop,W*(o.win?(TINY?0.6:0.44):0.4),mh); ctx.restore(); }
   late.forEach(fn=>fn());
   // slim quote bar along the bottom + name tab (stage directions in （） are acted by the standee, not printed)
   if(PA){ const d=o.t-PT; if(d>-0.05&&d<0.35){ ctx.fillStyle=`rgba(255,252,240,${d<0?1:1-d/0.35})`; ctx.fillRect(0,0,W,H); }
@@ -1832,7 +1899,7 @@ function drawResult(o){
   { const {fs,lines,bh,bY}=quoteBar(o,lv,wt), q=Math.min(1,Math.max(0,(o.t-0.35)/0.25)), sl=(1-q)*W*0.15;
     ctx.save(); ctx.globalAlpha*=q; ctx.translate(-sl,0);
     ctx.fillStyle='rgba(251,243,226,0.93)'; ctx.fillRect(0,bY,W,bh); ctx.fillStyle='#7a4a2a'; ctx.fillRect(0,bY,W,2.5); ctx.fillRect(0,bY+bh-2.5,W,2.5);
-    ctx.font=`900 ${fs*0.82}px ${FONT}`; const nw=ctx.measureText(NM.name).width+fs*1.4, nh=fs*1.5, nx=W*0.05, ny=bY-nh*0.82;
+    ctx.font=`900 ${fs*0.82}px ${FONT}`; const nw=ctx.measureText(NM.name).width+fs*1.4, nh=fs*1.5, nx=o.win||o.offer?W*0.05:W*0.95-nw, ny=bY-nh*0.82;
     rrect(nx,ny,nw,nh,nh*0.3); ctx.fillStyle=NM.shoutCol||NM.col; ctx.fill(); ctx.lineWidth=2; ctx.strokeStyle='#fff4e6'; ctx.stroke();
     text(NM.name,nx+nw/2,ny+nh/2,fs*0.82,'#fff','center',null,900);
     const shown=Math.floor(Math.max(0,QO.t-0.5)*28); let c=0; lines.forEach((l,i)=>{ const part=l.slice(0,Math.max(0,shown-c)); c+=l.length; text(part,W/2,bY+fs*0.95+fs*0.15+i*fs*1.4,fs,'#3b2418','center',null,900); });
@@ -1859,8 +1926,8 @@ function drawStageInfo(i){ const lv=LEVELS[i], O=OPP[lv.opp], g=lv.goal, OV=over
     const G=ctx.createLinearGradient(0,0,0,H); G.addColorStop(0,'rgba(20,10,4,0.45)'); G.addColorStop(0.2,'rgba(20,10,4,0.08)'); G.addColorStop(0.45,'rgba(20,10,4,0.12)'); G.addColorStop(0.75,'rgba(20,10,4,0.72)'); G.addColorStop(1,'rgba(20,10,4,0.85)'); ctx.fillStyle=G; ctx.fillRect(0,0,W,H); }
   const th=Math.min(hero*0.27,W*0.2), ttop=SAT+6; // 辣度手繪字的高度
   ctx.save(); ctx.beginPath(); ctx.rect(0,0,W,hero+4); ctx.clip();
-  { const fh=Math.min((hero-ttop-th*0.55)*1.22,W*0.9), S={x:W*0.42,y:hero-fh*0.92,w:W*0.62,h:fh}; if(ready&&IMG['s_'+O.face+'_n']){ const dx=(1-ease(tr/0.45))*W*0.7; S.x+=dx; if(O.oni) oniGlow(S); oppFigure(O,'n',S,{noName:true,big:false}); if(O.oni) oniGo(S); } else if(t>0.8) miniFace(O,W*0.74,hero*0.62,hero*0.2); }
-  { const im=IMG.s_mimi_n; if(imgOk(im)){ const h=Math.min((hero-ttop-th)*1.28,W*1.0), w=h*im.naturalWidth/im.naturalHeight, dx=-(1-ease(t/0.45))*W*0.7; ctx.drawImage(im,W*0.25-w*0.42+dx,hero-h/1.28,w,h); } }
+  { const fh=Math.min((hero-ttop-th*0.55)*1.22,W*0.9), S={x:W*0.42,y:hero-fh*0.92,w:W*0.62,h:fh}; const ok=oppLook(lv); if(ready&&IMG['s_'+O.face+'_n']){ const dx=(1-ease(tr/0.45))*W*0.7; S.x+=dx; if(O.oni) oniGlow(S); oppFigure(O,ok,S,{noName:true,big:false}); if(O.oni) oniGo(S); } else if(t>0.8) miniFace(O,W*0.74,hero*0.62,hero*0.2); }
+  { const mk=O.oni?'o':lv.boss?'d':i===0?'c':'n', im=IMG['s_mimi_'+mk], m=M['s_mimi_'+mk], m0=M.s_mimi_n; if(imgOk(im)){ const h0=Math.min((hero-ttop-th)*1.28,W*1.0), w0=h0*m0[0], dx=-(1-ease(t/0.45))*W*0.7, h=h0*m0[3]/m[3], w=h*m[0], fx=W*0.25-w0*0.42+m0[1]*w0, fy=hero-h0/1.28+m0[2]*h0; ctx.drawImage(im,Math.max(-w*0.12,fx-m[1]*w)+dx,Math.min(fy-m[2]*h,hero-h*0.72),w,h); } }
   ctx.restore();
   { const im=IMG['t_tier'+lv.tier]; let tw=0; if(imgOk(im)){ tw=th*im.naturalWidth/im.naturalHeight; ctx.drawImage(im,W*0.03,ttop,tw,th); } else { text(lv.name,W*0.05,ttop+th/2,th*0.6,'#ffe36b','left','#5a1a0a',900); }
     if(imgOk(im)&&tierStages(lv.tier).length>1) text(String(lv.num),W*0.03+tw+th*0.22,ttop+th*0.52,th*0.72,'#fff4dc','center','#4a120a',900);
@@ -1873,7 +1940,7 @@ function drawStageInfo(i){ const lv=LEVELS[i], O=OPP[lv.opp], g=lv.goal, OV=over
   { const bs=f*5.1, bx=x0+f*1.3, bob=Math.abs(Math.sin(t*2.6))*f*0.35; if(imgOk(IMG.basket_back)) ctx.drawImage(IMG.basket_back,bx,y,bs*0.977,bs); ctx.save(); ctx.beginPath(); ctx.rect(bx-f,y-f*2,bs+f*2,f*2+bs*0.72); ctx.clip(); lootPic(i,bx+bs*0.49,y+bs*0.45-bob,bs*0.62); ctx.restore(); if(imgOk(IMG.basket_front)) ctx.drawImage(IMG.basket_front,bx,y,bs*0.977,bs);
     const tx=bx+bs+f*1.1, extra=g.k!=='fill'; text('把籃子塞滿！',tx,y+(extra?f*1.35:f*2.6),f*1.65,INK,'left',null,900);
     if(g.k==='time'){ const w=f*9.2, h=f*2.3, yy=y+f*2.75; if(!panel(tx-f*0.2,yy,w,h,true)) { rrect(tx,yy,w,h,6); ctx.fillStyle='#b0281a'; ctx.fill(); } text('限時 '+fmtT0(g.v),tx-f*0.2+w/2,yy+h/2+0.5,f*1.5,'#fff4dc','center',null,900); }
-    if(g.k==='item'){ const im=IMG['veg_'+VEG[g.veg].k], q=f*2.5; if(imgOk(im)) ctx.drawImage(im,tx-f*0.2,y+f*2.6,q,q); text('× '+g.n,tx+q+f*0.2,y+f*3.95,f*1.9,RED,'left',null,900); text('也要消掉',tx+q+f*5.1,y+f*3.95,f*0.95,SUB,'left',null,900); }
+    if(g.k==='item'){ const im=IMG['veg_'+VEG[g.veg].k], q=f*2.5; pic('veg_'+VEG[g.veg].k,tx-f*0.2+q/2,y+f*2.6+q/2,q,q); text('× '+g.n,tx+q+f*0.2,y+f*3.95,f*1.9,RED,'left',null,900); text('也要消掉',tx+q+f*5.1,y+f*3.95,f*0.95,SUB,'left',null,900); }
     y+=f*5.5; line(y); }
   // 招式：大圖示，點了看說明；沒點時自己輪播
   if(mv.length){ const cw=(pw-f*2)/per, r=Math.min(f*1.35,cw*0.42), cur=OV.sel>=0?OV.sel:Math.floor(t/2.4)%mv.length; y+=f*0.35; text('對手會出這些招',x0+pw/2-f*0.3,y+f*0.65,f*0.95,RED,'right',null,900); text('點圖示看說明',x0+pw/2+f*0.5,y+f*0.65,Math.max(12,f*0.85),SUB,'left',null,900); y+=f*1.4;
@@ -1907,6 +1974,7 @@ function panel(x,y,w,h,red,glow){ const im=red?IMG.panel_red:IMG.panel_kraft; if
 function drawPause(){
   ctx.fillStyle='rgba(24,14,8,0.6)'; ctx.fillRect(0,0,W,H);
   if(!lettering('t_pause',W/2,H*0.3,Math.min(W*0.72,330),H*0.16)) { const tf=Math.min(W*0.1,44), tw=tf*5.6, th=tf*1.9; if(panel(W/2-tw/2,H*0.3-th/2,tw,th)) text('暫停中',W/2,H*0.3,tf,'#3b2418','center',null,900); else text('暫停中',W/2,H*0.3,tf,'#fff4dc','center','#1c2a4a',900); }
+  { const by0=H*0.42+btnH(Math.min(W*0.6,290))*3.0, rh=H-by0; stand('s_kuma_t',W*0.5,H+rh*0.22,W*0.92,rh*1.18); } // 端茶的熊さん，跟標題的茶杯呼應
   const bw=Math.min(W*0.6,290), bh=btnH(bw);
   uiBtn('繼續',W/2,H*0.42,bw,()=>{ paused=false; },{pulse:true});
   uiBtn('重新開始',W/2,H*0.42+bh*1.15,bw,()=>{ paused=false; stopBgm(0.2); startLevel(lvl,false,slow?{slow:true,again:true}:{}); },{dim:true});
@@ -1972,13 +2040,16 @@ function drawLoading(){ ctx.fillStyle='#2e5e3a'; ctx.fillRect(0,0,W,H); const tb
   else text('市場開門中…',W/2,y+bh+30,18,'#fff4dc','center','rgba(40,20,8,0.85)',900); }
 
 function phoneLand(){ return W>H*1.15&&H<520; }
+const T0now=()=>performance.now();
 function render(){
   ctx.setTransform(DPR,0,0,DPR,0,0);
   if(state==='loading'){ drawLoading(); return; }
-  if(state==='prep'){ UI=[]; const B=L.bg; ctx.drawImage(IMG.bg,B.x,B.y,B.w,B.h); ctx.fillStyle='rgba(24,14,8,0.55)'; ctx.fillRect(0,0,W,H);
-    const a=Math.min(1,(prepWait?prepWait.t:0)*3), dots='．'.repeat(1+Math.floor((prepWait?prepWait.t:0)*3)%3); ctx.save(); ctx.globalAlpha=a; const pf=Math.min(W*0.07,26), pk=panel(W/2-pf*3.6,H*0.5-pf*1.5,pf*7.2,pf*3); ctx.font=`900 ${pf}px ${FONT}`; text('準備中'+dots,W/2-ctx.measureText('準備中．．').width/2,H*0.5,pf,pk?'#3b2418':'#fff4dc','left',pk?null:'rgba(40,20,10,0.8)',900); ctx.restore(); return; }
-  if(phoneLand()){ autoPause(); UI=[]; const B=L.bg; ctx.drawImage(IMG.bg,B.x,B.y,B.w,B.h); ctx.fillStyle='rgba(24,14,8,0.6)'; ctx.fillRect(0,0,W,H); const w=Math.min(W*0.7,380), h=H*0.4; const P=panel(W/2-w/2,H/2-h/2,w,h);
-    text('請把手機轉直',W/2,H/2-h*0.12,Math.min(w*0.1,34),P?'#3b2418':'#fff4dc','center',null,900); text('這個遊戲是直的玩喔！',W/2,H/2+h*0.2,Math.min(w*0.055,18),P?'#7a2c12':'#ffe9b0','center',null,900); return; }
+  if(state==='prep'){ UI=[]; const t=prepWait?prepWait.t:0, a=Math.min(1,t*4); if(!coverPic(IMG.ubg_mimi)){ const B=L.bg; ctx.drawImage(IMG.bg,B.x,B.y,B.w,B.h); } ctx.fillStyle='rgba(24,14,8,0.25)'; ctx.fillRect(0,0,W,H);
+    ctx.save(); ctx.globalAlpha=a; const gy=H*0.78, pf=Math.min(W*0.07,28), pw=pf*8, ph=pf*2.5; stand('s_mimi_n',W*0.5-(1-a)*30,gy+H*0.06,W*0.7,H*0.52);
+    if(!plank(W/2-pw/2,gy,pw,ph)){ rrect(W/2-pw/2,gy,pw,ph,10); ctx.fillStyle='rgba(74,44,26,0.95)'; ctx.fill(); } text('準備中',W/2,gy+ph*0.5,pf,'#fff4dc','center','rgba(44,22,10,0.9)',900);
+    ['tomato','carrot','eggplant','corn','pepper'].forEach((v,i)=>{ const u=Math.max(0,Math.sin(t*6-i*0.7)); pic('veg_'+v,W/2+(i-2)*pf*1.7,gy+ph+pf*1.25-u*pf*0.9,pf*1.5,pf*1.5); }); ctx.restore(); return; }
+  if(phoneLand()){ autoPause(); UI=[]; if(!coverPic(IMG.bg,1,0.75)) ctx.fillRect(0,0,W,H); ctx.fillStyle='rgba(24,14,8,0.42)'; ctx.fillRect(0,0,W,H); const w=Math.min(W*0.5,360), h=Math.min(H*0.5,190), x=W*0.6-w/2, y=H/2-h/2; stand('s_mimi_o',W*0.2,H*1.12,W*0.3,H*1.08); const P=panel(x,y,w,h);
+    pic('rb_cw',x+w*0.2,y+h*0.5,w*0.26,h*0.6,(T0now()%2400)/2400*Math.PI*2); text('請把手機轉直',x+w*0.64,y+h*0.4,Math.min(w*0.1,30),P?'#3b2418':'#fff4dc','center',null,900); text('這個遊戲是直的玩喔！',x+w*0.64,y+h*0.66,Math.max(12,Math.min(w*0.05,16)),P?'#7a2c12':'#ffe9b0','center',null,900); return; }
   // background cover
   const bi=IMG.bg; UI=[];
   if(state==='title'||state==='menu'){ const B=L.bg; ctx.drawImage(bi,B.x,B.y,B.w,B.h);
@@ -1994,7 +2065,8 @@ function render(){
   const sx=(Math.random()-0.5)*shake, sy=(Math.random()-0.5)*shake;
   ctx.save(); ctx.translate(sx,sy);
   if(!(overlay&&overlay.kind==='dialog')){ drawBoard(); drawBulbs(); drawSide(); drawVegs(); drawPill(); } ctx.restore();
-  drawControls(); drawDanger(); drawFx(); drawCutin(); ctx.restore(); drawKO();
+  drawControls(); drawDanger(); drawFx(); drawCutin(); ctx.restore(); drawKO(); drawBlockFx();
+  if(panStart<1e8&&T-panStart<0.4&&!overlay&&LEVELS[lvl]){ const HB=homeBg(LEVELS[lvl]); if(HB) coverPic(HB,1-(T-panStart)/0.4); } // 從對手的主場淡入到店裡
   drawHud(); drawAssist(); drawBanner(); drawTutorial(); drawTutSkip(); drawOverlay(); drawViewer(); if(paused) drawPause();
 }
 
